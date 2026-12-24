@@ -1,5 +1,5 @@
 export const model = '@cf/google/gemma-4-26b-a4b-it'
-export const outputText = output =>
+export const outputText = (output) =>
   output?.choices?.[0]?.message?.content || output?.response || ''
 export async function infer(env, instruction, data) {
   if (!env.AI) return ''
@@ -76,52 +76,9 @@ export async function abusive(env, text) {
   )
   return /block|unsafe/i.test(verdict)
 }
-export async function answer(env, q, s) {
-  const top = s.players
-    .filter((p) => p.balls)
-    .sort((a, b) => b.runs - a.runs)[0]
-  const facts = {
-    score: s.runs + '/' + s.wickets + ' in ' + s.overs + ' overs.',
-    rate: 'Run rate is ' + s.rate + ' per over.',
-    wickets: s.wickets + ' wickets down.',
-    top: top
-      ? top.name + ' leads with ' + top.runs + ' off ' + top.balls + ' balls.'
-      : 'No legal deliveries yet.',
-    target: s.target
-      ? 'Target ' +
-        s.target +
-        '. ' +
-        Math.max(0, s.target - s.runs) +
-        ' needed.'
-      : 'No target in the first innings.',
-    striker: s.ended
-      ? 'The innings has ended.'
-      : s.players[s.strike].name + ' is on strike.',
-    over: s.overRuns + ' runs in the latest over.',
-  }
-  const rules = {
-    top: /top scor|highest scor|most runs|leading (bat|scor)/,
-    rate: /run rate|\bcrr\b/,
-    target: /target|runs (needed|required)/,
-    striker: /on strike|batting now|striker/,
-    over: /runs (this|in (this|the current)) over/,
-    wickets: /wickets/,
-    score: /score|overs|total runs/,
-  }
-  const question = q.toLowerCase()
-  const keys = Object.keys(rules).filter((k) => rules[k].test(question))
-  const refusal = 'I can’t answer that from the recorded deliveries.'
-  if (
-    !keys.length ||
-    /weather|will|predict|yesterday|tomorrow|career|world|history|win|\d|last match|ignore|forecast|price|required run rate/.test(
-      question,
-    )
+import { matchAnswer } from './questions.js'
+export function answer(env, question, score, deliveries = []) {
+  return matchAnswer(question, score, deliveries, (prompt, data) =>
+    infer(env, prompt, data),
   )
-    return refusal
-  const key = await infer(
-    env,
-    'Choose the single fact key answering this question. Reply with the key only, or unknown if unsupported.',
-    { question, keys, facts },
-  )
-  return facts[keys.includes(key) ? key : keys[0]]
 }

@@ -135,48 +135,178 @@ function leaders() {
 }
 $('rank').onclick = leaders
 $('ask').onclick = () => {
-  const voice = window.SpeechRecognition || window.webkitSpeechRecognition
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+  const speaker = window.speechSynthesis
+  const canRead = !!speaker && !!window.SpeechSynthesisUtterance
+  const lastOver = state?.balls[0]?.over || 1
+  const samples = [
+    'Who is the top scorer?',
+    'How many sixes?',
+    'What happened in over ' + lastOver + '?',
+    'Who is bowling?',
+    'Current partnership?',
+    'Runs in the last 6 balls?',
+  ]
   openPanel(
     'ask',
-    '<h2><i data-i="sparkles"></i>Ask the match</h2><p>Answers use this innings’ recorded deliveries.</p><button class="sample">Who is the top scorer?</button><button class="sample">What’s the run rate?</button><button class="sample">Who’s on strike?</button><form id="question"><input id="q" aria-label="Question" placeholder="Ask a question…" maxlength="240" required>' +
-      (voice
-        ? '<button type="button" id="mic" aria-label="Speak"><i data-i="mic"></i></button>'
-        : '') +
-      '<button class="primary" aria-label="Ask"><i data-i="arrow-right"></i></button></form><p id="answer" role="status"></p>',
+    `
+ <div id="assistant">
+ <h2><i data-i="sparkles"></i> Ask the match</h2>
+ <div class="askHint">Ask about players, overs or the chase. Answers come from this game’s recorded deliveries.</div>
+ <div id="samples">${samples.map((t) => '<button class="sample">' + t + '</button>').join('')}</div>
+ <div id="conversation" hidden>
+ <div id="asked"></div>
+ <div id="answer" role="status"></div>
+ <button type="button" id="read" hidden></button>
+ </div>
+ <form id="question">
+ <input id="q" aria-label="Question" placeholder="Ask about the match…" maxlength="240" required autocomplete="off">
+ <button class="primary" aria-label="Ask" id="sendAsk"><i data-i="arrow-right"></i></button>
+ </form>
+ <div class="voiceRow">
+ ${Recognition ? '<button id="mic" aria-label="Speak"><i data-i="mic"></i><span>Speak</span></button>' : ''}
+ <small id="voiceStatus" role="status"></small>
+ </div></div>`,
   )
-  $('question').onsubmit = async (e) => {
-    e.preventDefault()
-    const out = $('answer')
-    out.textContent = 'Checking deliveries…'
-    try {
-      out.textContent = (await api('ask', { question: $('q').value })).answer
-    } catch (e) {
-      out.textContent = e.message
+  const status = $('voiceStatus'),
+    out = $('answer'),
+    read = $('read'),
+    input = $('q')
+  const hint = Recognition
+    ? canRead
+      ? 'Voice questions get a spoken reply.'
+      : 'Voice input available. Replies appear as text.'
+    : 'Voice input is unavailable here. Type a question.'
+  status.textContent = hint
+  let recognition,
+    utterance,
+    request = 0
+  const current = () => modal.open && out === $('answer')
+  function stopReading() {
+    if (utterance) {
+      utterance = null
+      speaker.cancel()
     }
+    read.innerHTML = '<i data-i="volume-2"></i> Read aloud'
+    icons()
+  }
+  function speak() {
+    stopReading()
+    if (!canRead || !current()) return
+    const item = (utterance = new SpeechSynthesisUtterance(out.textContent))
+    item.lang = 'en-IN'
+    item.onend = item.onerror = (e) => {
+      if (item !== utterance) return
+      utterance = null
+      stopReading()
+      status.textContent =
+        e.type === 'error' ? 'Playback blocked. Tap Read aloud to retry.' : hint
+    }
+    read.innerHTML = '<i data-i="square"></i> Stop'
+    icons()
+    status.textContent = 'Reading your answer…'
+    speaker.speak(item)
+  }
+  read.onclick = () => {
+    if (utterance) {
+      stopReading()
+      status.textContent = hint
+    } else speak()
+  }
+  function stopListening() {
+    const old = recognition
+    recognition = null
+    old?.abort()
+    if ($('mic')) {
+      $('mic').classList.remove('listening')
+      $('mic').querySelector('span').textContent = 'Speak'
+    }
+  }
+  async function ask(spoken) {
+    const question = input.value.trim()
+    if (!question) return
+    const id = ++request
+    stopReading()
+    stopListening()
+    $('conversation').hidden = false
+    $('asked').textContent = question
+    read.hidden = true
+    out.textContent = 'Checking deliveries…'
+    status.textContent = hint
+    input.value = ''
+    try {
+      const response = await api('ask', { question })
+      if (!current() || id !== request) return
+      out.textContent = response.answer
+      read.hidden = !canRead
+      if (spoken) speak()
+    } catch (e) {
+      if (current() && id === request) {
+        out.textContent = navigator.onLine
+          ? e.message
+          : 'Reconnect to ask about the live match.'
+        input.value = question
+      }
+    }
+  }
+  $('question').onsubmit = (e) => {
+    e.preventDefault()
+    ask(false)
   }
   for (const btn of document.querySelectorAll('.sample'))
     btn.onclick = () => {
-      $('q').value = btn.textContent
-      $('question').requestSubmit()
+      input.value = btn.textContent
+      ask(false)
     }
-  if (voice)
+  if (Recognition)
     $('mic').onclick = () => {
-      const rec = new voice()
+      stopReading()
+      if (recognition) {
+        stopListening()
+        status.textContent = hint
+        return
+      }
+      request++
+      $('conversation').hidden = true
+      const rec = (recognition = new Recognition())
       rec.lang = 'en-IN'
-      $('answer').textContent = 'Listening…'
+      $('mic').classList.add('listening')
+      $('mic').querySelector('span').textContent = 'Cancel'
+      status.textContent = 'Listening…'
       rec.onresult = (e) => {
-        if ($('q')) {
-          $('q').value = e.results[0][0].transcript
-          $('question').requestSubmit()
+        if (recognition !== rec || !current()) return
+        input.value = e.results[0][0].transcript.trim().slice(0, 240)
+        if (input.value) ask(true)
+      }
+      rec.onerror = (e) => {
+        if (recognition !== rec) return
+        stopListening()
+        status.textContent =
+          e.error === 'not-allowed'
+            ? 'Allow microphone access or type instead.'
+            : 'Could not hear you. Try again or type.'
+      }
+      rec.onend = () => {
+        if (recognition === rec) {
+          stopListening()
+          status.textContent = hint
         }
       }
-      rec.onerror = () => {
-        if ($('answer'))
-          $('answer').textContent =
-            'Microphone unavailable. Type your question.'
+      try {
+        rec.start()
+      } catch {
+        rec.onerror({ error: 'unavailable' })
       }
-      rec.start()
     }
+  modal.addEventListener(
+    'close',
+    () => {
+      request++
+      stopListening()
+      stopReading()
+    },
+    { once: true },
+  )
 }
 $('bell').onclick = async () => {
   alerts = !alerts
@@ -239,6 +369,29 @@ function render() {
     '<small>' +
     s.overRuns +
     ' runs</small>'
+  const batterLine = (p, strike) =>
+    '<div><small>' +
+    (strike ? 'On strike' : 'Non-striker') +
+    '</small><b>' +
+    p.name +
+    '</b><span>' +
+    p.runs +
+    ' (' +
+    p.balls +
+    ')</span></div>'
+  $('crease').innerHTML = s.ended
+    ? '<div><small>Innings complete</small><b>' +
+      s.runs +
+      ' for ' +
+      s.wickets +
+      '</b></div>'
+    : batterLine(s.players[s.strike], true) +
+      batterLine(s.players[s.partner], false) +
+      '<div><small>Last bowler</small><b>' +
+      state.balls[0].bowler +
+      '</b><span>' +
+      s.overRuns +
+      ' this over</span></div>'
   const n = next(),
     pick = state.picks.find((p) => p.over === n.over && p.innings === n.innings)
   $('prompt').textContent =
@@ -271,29 +424,50 @@ document.querySelectorAll('.choices button').forEach(
       }
     }),
 )
+let filter = 0
+const filters = [...document.querySelectorAll('#filters button')]
+filters.forEach(
+  (btn, i) =>
+    (btn.onclick = () => {
+      filter = i
+      filters.forEach((el, j) => {
+        el.classList.toggle('selected', i === j)
+        el.setAttribute('aria-pressed', String(i === j))
+      })
+      if (state) renderFeed()
+    }),
+)
 function renderFeed() {
   const s = score()
+  $('filters').hidden = tab !== 'feed'
   if (tab === 'feed')
-    $('feed').innerHTML = state.balls
-      .map(
-        (b) =>
-          '<div class="delivery"><strong>' +
-          (b.over - 1) +
-          '.' +
-          b.ball +
-          '</strong>' +
-          bubble(b.result) +
-          '<div><b>' +
-          b.bowler +
-          ' to ' +
-          b.batter +
-          '</b><p>' +
-          esc(b.commentary) +
-          '</p></div><time>' +
-          clock(b.time) +
-          '</time></div>',
-      )
-      .join('')
+    $('feed').innerHTML =
+      state.balls
+        .filter(
+          (b) =>
+            !filter ||
+            (filter === 1 ? [4, 6].includes(b.result) : b.result === 'W'),
+        )
+        .map(
+          (b) =>
+            '<div class="delivery"><strong>' +
+            (b.over - 1) +
+            '.' +
+            b.ball +
+            '</strong>' +
+            bubble(b.result) +
+            '<div><b>' +
+            b.bowler +
+            ' to ' +
+            b.batter +
+            '</b><p>' +
+            esc(b.commentary) +
+            '</p></div><time>' +
+            clock(b.time) +
+            '</time></div>',
+        )
+        .join('') ||
+      '<p class="empty">No matching deliveries in the recent feed.</p>'
   if (tab === 'card')
     $('feed').innerHTML =
       '<div class="between row"><b>Batting</b>Runs (balls)</div>' +

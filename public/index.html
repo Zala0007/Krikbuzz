@@ -39,7 +39,7 @@
           <h1>India <span>vs</span> Australia</h1>
         </div>
         <button class="ask" id="ask">
-          <i data-i="sparkles"></i> Ask the match
+          <i data-i="audio-lines"></i> Ask the match
         </button>
       </div>
       <div class="layout">
@@ -51,12 +51,18 @@
             </div>
             <div id="score" aria-live="polite">Loading match…</div>
             <div id="recent" class="flex"></div>
+            <div id="crease"></div>
           </section>
           <section id="panel">
             <div class="tabs flex">
               <button class="active" id="feedTab">Commentary</button
               ><button id="cardTab">Scorecard</button
               ><button id="statsTab">Insights</button>
+            </div>
+            <div id="filters" aria-label="Filter commentary">
+              <button class="selected" aria-pressed="true">All balls</button>
+              <button aria-pressed="false">Boundaries</button>
+              <button aria-pressed="false">Wickets</button>
             </div>
             <div id="feed">Waiting for deliveries…</div>
           </section>

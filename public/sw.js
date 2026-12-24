@@ -1,4 +1,4 @@
-const cacheName = 'krikbuzz-1'
+const cacheName = 'krikbuzz-2'
 self.addEventListener('install', (e) =>
   e.waitUntil(
     caches
@@ -12,6 +12,13 @@ self.addEventListener('install', (e) =>
           '/in.svg',
           '/au.svg',
           '/ground.svg',
+          '/icons/audio-lines.svg',
+          '/icons/mic.svg',
+          '/icons/volume-2.svg',
+          '/icons/square.svg',
+          '/icons/arrow-right.svg',
+          '/icons/x.svg',
+          '/icons/sparkles.svg',
           '/manrope-latin-wght-normal.woff2',
           '/space-grotesk-latin-wght-normal.woff2',
         ]),

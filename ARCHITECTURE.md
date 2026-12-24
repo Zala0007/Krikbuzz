@@ -22,6 +22,10 @@ flowchart LR
 
 ## Data model
 
+### Voice and grounded questions
+
+The browser sends the recognized transcript through the same POST request used by typed input. The server reads backwards from the newest sequence until the previous game, then passes a consistent snapshot to questions.js. It can resolve explicit over numbers, time windows, legal-ball coordinates and matchups directly. For open questions, the model selects allowed fact keys for batting, bowling and team summaries. Only the server renders the numbers. When inference is unavailable, common phrasing still works. Speech playback uses the displayed answer. A request counter prevents a delayed reply from interrupting the next question.
+
 | Table | Keys and values |
 | --- | --- |
 | users | UUID, unique normalized email, display name, PBKDF2 salt and digest, role |

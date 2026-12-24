@@ -45,7 +45,15 @@ async function probeModel(env) {
     return { status: outputText(output) ? 'ok' : 'empty' }
   } catch (e) {
     const code = String(e.message).match(/\b\d{3,5}\b/)?.[0]
-    const reason = ['quota', 'permission', 'temporary', 'authorized', 'model', 'limit', 'account'].find(word=>String(e.message).toLowerCase().includes(word))
+    const reason = [
+      'quota',
+      'permission',
+      'temporary',
+      'authorized',
+      'model',
+      'limit',
+      'account',
+    ].find((word) => String(e.message).toLowerCase().includes(word))
     return { status: 'fallback', code, reason }
   }
 }
@@ -54,7 +62,7 @@ export default {
     if (new URL(req.url).pathname === '/api/ai-status') {
       if (!modelCheck || Date.now() - modelCheck.time > 60000)
         modelCheck = { time: Date.now(), result: probeModel(env) }
-      return modelCheck.result.then(result => json(result))
+      return modelCheck.result.then((result) => json(result))
     }
     if (new URL(req.url).pathname === '/api/health')
       return json({ status: 'ok' })
@@ -329,11 +337,22 @@ export class Match {
       } else {
         if (route === 'ask') {
           this.limit('ask:' + req.headers.get('CF-Connecting-IP'), 20, 60000)
+          // Read just this game, newest first, stopping at the previous game's boundary.
+          const deliveries = []
+          const first = this.score.innings - this.score.team
+          for (const row of this.db.sql.exec(
+            'SELECT data FROM balls ORDER BY seq DESC',
+          )) {
+            const b = JSON.parse(row.data)
+            if (b.innings < first) break
+            deliveries.push(b)
+          }
           return json({
             answer: await answer(
               this.env,
               field(body.question, 240),
-              this.score,
+              deliveries[0].score,
+              deliveries.reverse(),
             ),
           })
         }

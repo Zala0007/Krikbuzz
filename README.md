@@ -25,9 +25,16 @@ Select Sign in → Create an account. Use a fresh address such as fan42@example.
 npm test
 node contract.js
 node browser.js
+node voice.test.js
 ```
 
 Keep the local server running for the last two. Both scripts accept a base URL as their first argument. Contract tests create an actual fan and prediction. The local chat burst sends four messages and expects the sixth attempt including a blocked insult to receive 429. The WebSocket check opens 50 sockets, verifies continuity and compares replay with REST. It estimates clock offset using the lowest round trip of five samples. Browser checks use a fresh Chrome context, three widths and an offline reload.
+
+### Asking about play
+
+Open **Ask the match** and tap **Speak**. Allow microphone access in a compatible browser. Recognition uses Indian English. A spoken question triggers automatic playback of the displayed answer using the device's speech service. Typed questions stay silent until you choose **Read aloud**. Use **Stop** or close the panel to cancel speech. Browser settings can block playback or recognition. Voice input may use the browser vendor’s online recognition service.
+
+Try “How did Rohit perform?”, “What happened on ball 0.2?”, “What was the score after 2 overs?”, “How many runs in the last 6 balls?” or “Sharma against Hazlewood”. Stats come from the current game and can include India’s innings during the chase. The app cannot verify facts outside its recorded match. The speech test stubs recognition and playback while exercising the real HTTP query path. Run it against the local server, or pass a base URL. Screenshots are saved to the ignored screens directory.
 
 ### Publish
 
