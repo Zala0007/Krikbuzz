@@ -271,7 +271,7 @@ const patterns = {
   remaining: /remaining|in hand|balls left/,
   dismissal: /last wicket|last dismissal|last out/,
   wickets: /wickets|dismissals|got out/,
-  latest: /last ball|last delivery|just happened/,
+  latest: /last ball|last delivery|latest delivery|just happened/,
   previous: /last over|previous over/,
   current: /this over|current over/,
   bowler: /who.*bowl|current bowler/,
@@ -423,6 +423,10 @@ export async function matchAnswer(question, s, balls, choose) {
     return refused
   if (specific && !named.length)
     return defaults.map((k) => facts[k]).join(' ') || refused
+  // Resolve precise live commands directly, even if the model abstains.
+  if (!named.length && /^(?:who(?: is|'s|’s) bowling(?: now| right now)?|who(?: is|'s|’s) (?:the )?current bowler|what (?:was|happened on) (?:the )?(?:last|latest) (?:ball|delivery)|who(?: is|'s|’s) (?:the )?top scorer|who(?: is|'s|’s) on strike|current partnership|how many sixes)[?.! ]*$/.test(q)) {
+    return defaults.map(k=>facts[k]).join(' ') || refused
+  }
   if (named.length && !Object.keys(facts).some((k) => /_bat_|_bowl_/.test(k)))
     return refused
   // Only trusted fact keys can enter the response. Model text is never displayed.

@@ -53,6 +53,8 @@ test('first innings remains available during the chase', async () => {
     AI: {run:async()=>({response:'India_bowler'})}
   }
   assert.match(await answer(wrongInnings,'Who is bowling?',second.score,game),/Siraj/)
+  const abstain = {AI:{run:async()=>({response:'none'})}}
+  assert.match(await answer(abstain,'What was the last delivery?',second.score,game),/Siraj/)
   assert.match(await answer({},'How many runs did Rohit make?',second.score,game),/Sharma scored 4/)
   assert.match(
     await answer({}, 'India score?', second.score, game),
