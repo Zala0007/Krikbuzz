@@ -49,6 +49,11 @@ test('first innings remains available during the chase', async () => {
   )
   const second = deliver(first, 2)
   game.push(second)
+  const wrongInnings = {
+    AI: {run:async()=>({response:'India_bowler'})}
+  }
+  assert.match(await answer(wrongInnings,'Who is bowling?',second.score,game),/Siraj/)
+  assert.match(await answer({},'How many runs did Rohit make?',second.score,game),/Sharma scored 4/)
   assert.match(
     await answer({}, 'India score?', second.score, game),
     /India have 4 for 10/,

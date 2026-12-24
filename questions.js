@@ -176,12 +176,12 @@ function factsFor(s, rows, q) {
       ' scored ' +
       p.runs +
       ' off ' +
-      p.balls +
-      ' balls with ' +
-      count(hits, 4) +
-      ' fours and ' +
-      count(hits, 6) +
-      ' sixes. Strike rate ' +
+      plural(p.balls, 'ball') +
+      ' with ' +
+      plural(count(hits, 4), 'four') +
+      ' and ' +
+      plural(count(hits, 6), 'six', 'sixes') +
+      '. Strike rate ' +
       rate(p.runs, p.balls, 100) +
       '. ' +
       (p.out ? 'Dismissed by ' + hits.at(-1).bowler + '.' : 'Not out.')
@@ -408,7 +408,7 @@ export async function matchAnswer(question, s, balls, choose) {
           /bowled|bowling|economy|conced|wickets taken|spell/.test(q)
         )
           defaults.push(prefix + key)
-      }
+      } else if (named.length || snapshot.team !== requested) continue
       facts[prefix + key] = value
     }
     if (named.length || snapshot.team !== requested) continue
