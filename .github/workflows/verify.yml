@@ -1,0 +1,33 @@
+name: Verify cricket delivery
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Test replay and two Redis gateways
+        run: |
+          npm run dev -- --port 8790 > /tmp/match.log 2>&1 &
+          trap 'cat /tmp/match.log' ERR
+          curl -sf --retry 15 --retry-connrefused --retry-delay 2 http://127.0.0.1:8790/api/matches
+          node scale/publisher.js &
+          PORT=8801 node scale/gateway.js &
+          PORT=8802 node scale/gateway.js &
+          sleep 4
+          node scale/verify.js
+          node contract.js http://127.0.0.1:8790
+          node fanout.js http://127.0.0.1:8790
