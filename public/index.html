@@ -1,44 +1,108 @@
-<!DOCTYPE html>
-<html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Krikbuzz Live · India vs Australia</title>
-<meta name="theme-color" content="#261d71"><link rel="manifest" href="/app.webmanifest"><link rel="icon" href="/mark.svg">
-<link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
-</head><body>
-<header><div class="wrap flex">
-<a class="brand flex" href="/"><img src="/mark.svg" width="36" alt="">Krikbuzz<span>Live</span></a>
-<nav class="flex"><button class="active" id="home"><i data-i="radio"></i>Match centre</button><button id="rank"><i data-i="trophy"></i>Leaderboard</button></nav>
-<div class="flex actions"><button id="bell" aria-label="Enable wicket alerts" title="Wicket alerts"><i data-i="bell"></i></button><button class="primary" id="account">Sign in</button></div>
-</div></header>
-<main class="wrap">
-<div class="between title"><div><div class="eyebrow">T10 SERIES &nbsp; / &nbsp; SIMULATED MATCH</div><h1>India <span>vs</span> Australia</h1></div>
-<button class="ask" id="ask"><i data-i="sparkles"></i> Ask the match</button></div>
-<div class="layout">
-<div class="left">
-<section id="hero" aria-label="Live score">
-<div class="flex meta"><strong id="live" role="status">SYNCING</strong><span id="innings">Connecting…</span></div>
-<div id="score" aria-live="polite">Loading match…</div>
-<div id="recent" class="flex"></div>
-</section>
-<section id="panel">
-<div class="tabs flex"><button class="active" id="feedTab">Commentary</button><button id="cardTab">Scorecard</button><button id="statsTab">Insights</button></div>
-<div id="feed">Waiting for deliveries…</div>
-</section>
-</div>
-<aside>
-<section id="predict">
-<div class="between"><h2><i data-i="target"></i>Predict the over</h2><span class="points">+10 pts</span></div>
-<p id="prompt">Next over loading…</p>
-<div class="choices"><button>0–5</button><button>6–10</button><button>11+</button></div>
-<small id="lock" role="status">One pick per over</small>
-</section>
-<section id="chat">
-<div class="between"><h2><i data-i="messages-square"></i>Fan chat</h2><span class="dot">Live</span></div>
-<div id="messages" role="log" aria-label="Chat messages"></div>
-<div class="emoji"><button>🔥</button><button>👏</button><button>🏏</button><button>💙</button><button>😂</button><button>🙌</button></div>
-<form id="composer"><input aria-label="Chat message" id="message" maxlength="240" required placeholder="Join the conversation…"><button class="primary" aria-label="Send"><i data-i="send"></i></button></form>
-</section>
-</aside></div></main>
-<dialog><button id="close" aria-label="Close"><i data-i="x"></i></button><div id="modal"></div><p role="alert" id="error"></p></dialog>
-<div id="toast" role="status" hidden></div>
-</body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Krikbuzz Live · India vs Australia</title>
+    <meta name="theme-color" content="#261d71" />
+    <link rel="manifest" href="/app.webmanifest" />
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap flex">
+        <a class="brand flex" href="/"
+          ><img src="/mark.svg" width="36" alt="" />Krikbuzz<span>Live</span></a
+        >
+        <nav class="flex">
+          <button class="active" id="home">
+            <i data-i="radio"></i>Match centre</button
+          ><button id="rank"><i data-i="trophy"></i>Leaderboard</button>
+        </nav>
+        <div class="flex actions">
+          <button
+            id="bell"
+            aria-label="Enable wicket alerts"
+            title="Wicket alerts"
+          >
+            <i data-i="bell"></i></button
+          ><button class="primary" id="account">Sign in</button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="between title">
+        <div>
+          <div class="eyebrow">T10 SERIES &nbsp; / &nbsp; SIMULATED MATCH</div>
+          <h1>India <span>vs</span> Australia</h1>
+        </div>
+        <button class="ask" id="ask">
+          <i data-i="sparkles"></i> Ask the match
+        </button>
+      </div>
+      <div class="layout">
+        <div class="left">
+          <section id="hero" aria-label="Live score">
+            <div class="flex meta">
+              <strong id="live" role="status">SYNCING</strong
+              ><span id="innings">Connecting…</span>
+            </div>
+            <div id="score" aria-live="polite">Loading match…</div>
+            <div id="recent" class="flex"></div>
+          </section>
+          <section id="panel">
+            <div class="tabs flex">
+              <button class="active" id="feedTab">Commentary</button
+              ><button id="cardTab">Scorecard</button
+              ><button id="statsTab">Insights</button>
+            </div>
+            <div id="feed">Waiting for deliveries…</div>
+          </section>
+        </div>
+        <aside>
+          <section id="predict">
+            <div class="between">
+              <h2><i data-i="target"></i>Predict the over</h2>
+              <span class="points">+10 pts</span>
+            </div>
+            <p id="prompt">Next over loading…</p>
+            <div class="choices">
+              <button>0–5</button><button>6–10</button><button>11+</button>
+            </div>
+            <small id="lock" role="status">One pick per over</small>
+          </section>
+          <section id="chat">
+            <div class="between">
+              <h2><i data-i="messages-square"></i>Fan chat</h2>
+              <span class="dot">Live</span>
+            </div>
+            <div id="messages" role="log" aria-label="Chat messages"></div>
+            <div class="emoji">
+              <button>🔥</button><button>👏</button><button>🏏</button
+              ><button>💙</button><button>😂</button><button>🙌</button>
+            </div>
+            <form id="composer">
+              <input
+                aria-label="Chat message"
+                id="message"
+                maxlength="240"
+                required
+                placeholder="Join the conversation…"
+              /><button class="primary" aria-label="Send">
+                <i data-i="send"></i>
+              </button>
+            </form>
+          </section>
+        </aside>
+      </div>
+    </main>
+    <dialog>
+      <button id="close" aria-label="Close"><i data-i="x"></i></button>
+      <div id="modal"></div>
+      <p role="alert" id="error"></p>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

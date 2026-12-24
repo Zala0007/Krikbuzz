@@ -1,154 +1,487 @@
-const $=id=>document.getElementById(id)
-const modal=document.querySelector('dialog')
-const base='/api/matches/demo/'
-const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
-const clock=t=>new Date(t).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})
-const icons=()=>document.querySelectorAll('i[data-i]').forEach(i=>i.style.setProperty('--icon','url(/icons/'+i.dataset.i+'.svg)'))
-let account=JSON.parse(localStorage.auth||'null'),state=JSON.parse(localStorage.lastMatch||'null')
-let tab='feed',socket,alerts=false,timer,mode,ready=false,last=Date.now()
-const buckets=['0-5','6-10','11+']
-function toast(text){
- $('toast').textContent=text;$('toast').hidden=false
- clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,3500)
+const $ = (id) => document.getElementById(id)
+const modal = document.querySelector('dialog')
+const base = '/api/matches/demo/'
+const esc = (s) =>
+  String(s)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+const clock = (t) =>
+  new Date(t).toLocaleTimeString('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+const icons = () =>
+  document
+    .querySelectorAll('i[data-i]')
+    .forEach((i) =>
+      i.style.setProperty('--icon', 'url(/icons/' + i.dataset.i + '.svg)'),
+    )
+let account = JSON.parse(localStorage.auth || 'null'),
+  state = JSON.parse(localStorage.lastMatch || 'null')
+let tab = 'feed',
+  socket,
+  alerts = false,
+  timer,
+  mode,
+  ready = false,
+  last = Date.now()
+const buckets = ['0-5', '6-10', '11+']
+function toast(text) {
+  $('toast').textContent = text
+  $('toast').hidden = false
+  clearTimeout(timer)
+  timer = setTimeout(() => ($('toast').hidden = true), 3500)
 }
-async function api(route,body){
- const headers={'Content-Type':'application/json'}
- if(account)headers.Authorization='Bearer '+account.token
- const res=await fetch(route.startsWith('/')?route:base+route,{method:body?'POST':'GET',headers,body:JSON.stringify(body)})
- const result=await res.json()
- if(res.status===401&&account){localStorage.removeItem('auth');account=null;identity()}
- if(!res.ok)throw Error(result.error||'Please try again.')
- return result
-}
-function openPanel(name,html){
- mode=name;$('modal').innerHTML=html;$('error').textContent='';icons()
- if(!modal.open)modal.showModal()
-}
-$('close').onclick=()=>modal.close()
-function identity(){$('account').textContent=account?account.user.name.slice(0,10):'Sign in'}
-identity()
-function sign(up=false){
- if(account){
-  openPanel('account','<h2>'+esc(account.user.name)+'</h2><p>'+esc(account.user.email)+'</p><button class="primary" id="logout">Sign out</button>')
-  $('logout').onclick=()=>{localStorage.removeItem('auth');location.reload()}
-  return
- }
- openPanel('auth','<h2>'+(up?'Create fan account':'Sign in to Krikbuzz')+'</h2><form id="auth">'+(up?'<input name="name" placeholder="Display name" aria-label="Display name" maxlength="36" required>':'')+'<input type="email" name="email" placeholder="Email" aria-label="Email" required><input type="password" name="password" placeholder="Password · 6+ characters" aria-label="Password" minlength="6" required><button class="primary">'+(up?'Create account':'Sign in')+'</button></form><button id="switch">'+(up?'Already a fan? Sign in':'New here? Create an account')+'</button>')
- $('switch').onclick=()=>sign(!up)
- $('auth').onsubmit=async e=>{
-  e.preventDefault()
-  try{
-   account=await api('/api/auth/'+(up?'signup':'login'),Object.fromEntries(new FormData(e.target)))
-   localStorage.auth=JSON.stringify(account);identity();modal.close()
-   state.picks=(await api('state')).picks;render()
-  }catch(e){$('error').textContent=e.message}
- }
-}
-$('account').onclick=()=>sign()
-$('home').onclick=()=>window.scrollTo({top:0,behavior:'smooth'})
-$('rank').setAttribute('aria-label','Leaderboard')
-function leaders(){
- openPanel('rank','<h2><i data-i="trophy"></i>Leaderboard</h2><p>All innings · 10 points for an exact pick, 3 for a neighbouring bucket.</p>'+(state?.leaders.map((p,i)=>'<div class="between row"><b>'+(i+1)+'. '+esc(p.name)+'</b><span>'+p.points+' pts</span></div>').join('')||'No scored picks yet. Predict an over to join.'))
-}
-$('rank').onclick=leaders
-$('ask').onclick=()=>{
- const voice=window.SpeechRecognition||window.webkitSpeechRecognition
- openPanel('ask','<h2><i data-i="sparkles"></i>Ask the match</h2><p>Answers use this innings’ recorded deliveries.</p><button class="sample">Who is the top scorer?</button><button class="sample">What’s the run rate?</button><button class="sample">Who’s on strike?</button><form id="question"><input id="q" aria-label="Question" placeholder="Ask a question…" maxlength="240" required>'+(voice?'<button type="button" id="mic" aria-label="Speak"><i data-i="mic"></i></button>':'')+'<button class="primary" aria-label="Ask"><i data-i="arrow-right"></i></button></form><p id="answer" role="status"></p>')
- $('question').onsubmit=async e=>{
-  e.preventDefault();const out=$('answer');out.textContent='Checking deliveries…'
-  try{out.textContent=(await api('ask',{question:$('q').value})).answer}catch(e){out.textContent=e.message}
- }
- for(const btn of document.querySelectorAll('.sample'))btn.onclick=()=>{$('q').value=btn.textContent;$('question').requestSubmit()}
- if(voice)$('mic').onclick=()=>{
-  const rec=new voice();rec.lang='en-IN';$('answer').textContent='Listening…'
-  rec.onresult=e=>{if($('q')){$('q').value=e.results[0][0].transcript;$('question').requestSubmit()}}
-  rec.onerror=()=>{if($('answer'))$('answer').textContent='Microphone unavailable. Type your question.'}
-  rec.start()
- }
-}
-$('bell').onclick=async()=>{
- alerts=!alerts
- $('bell').querySelector('i').dataset.i=alerts?'bell-ring':'bell';icons()
- toast(alerts?'Wicket alerts on while this page is open':'Alerts off')
- if(alerts&&'Notification' in window)await Notification.requestPermission()
-}
-function bubble(r){
- const kind=({4:'four',6:'six',W:'out','':'blank'})[r]||''
- return '<span class="bubble '+kind+'">'+r+'</span>'
-}
-const flag=t=>'<img src="/'+(t?'au':'in')+'.svg" alt=""> '+(t?'AUS':'IND')
-const score=()=>state.balls[0].score
-function next(){
- const s=score(),over=state.balls[0].over
- return s.ended?{innings:s.innings+1,over:1}:{innings:s.innings,over:over+1}
-}
-function render(){
- const s=score()
- $('innings').textContent=(s.team?'2nd':'1st')+' innings  ·  10 overs'
- $('score').innerHTML='<div class="big flex"><b class="flex">'+flag(s.team)+'</b>'+s.runs+'/'+s.wickets+'<span>('+s.overs+')</span></div><div class="sub flex">'+flag(1-s.team)+'<span>'+(s.target?(s.target-1)+' runs':'Yet to bat')+'</span></div><p>CRR &nbsp;<b>'+s.rate+'</b> &nbsp; · &nbsp; '+(s.ended?(s.target?s.runs>=s.target?'Australia win':s.runs===s.target-1?'Match tied':'India win':'Innings complete'):s.target?'Need '+(s.target-s.runs)+' off '+(60-s.legal):'<b>'+s.players[s.strike].name+'</b> on strike')+'</p>'
- const remaining=6-s.recent.filter(x=>x.result!=='Wd'&&x.result!=='Nb').length
- $('recent').innerHTML='<strong>This over</strong>'+s.recent.map(x=>bubble(x.result)).join('')+bubble('').repeat(remaining)+'<small>'+s.overRuns+' runs</small>'
- const n=next(),pick=state.picks.find(p=>p.over===n.over&&p.innings===n.innings)
- $('prompt').textContent=n.over>10?'Final over in progress':'How many runs in over '+n.over+'?'
- $('lock').textContent=pick?'Prediction saved · '+pick.bucket+' runs':n.over>10?'Picks reopen next innings':'Locks at the first ball · 3 pts for a close pick'
- document.querySelectorAll('.choices button').forEach((btn,i)=>{
-  btn.disabled=!!pick||n.over>10||!ready;btn.classList.toggle('chosen',pick?.bucket===buckets[i])
- })
- renderFeed()
- localStorage.lastMatch=JSON.stringify({...state,picks:[],chat:[]})
-}
-document.querySelectorAll('.choices button').forEach((btn,i)=>btn.onclick=async()=>{
- if(!account)return sign()
- try{state.picks.push(await api('predictions',{...next(),bucket:buckets[i]}));render()}catch(e){toast(e.message)}
-})
-function renderFeed(){
- const s=score()
- if(tab==='feed')$('feed').innerHTML=state.balls.map(b=>'<div class="delivery"><strong>'+(b.over-1)+'.'+b.ball+'</strong>'+bubble(b.result)+'<div><b>'+b.bowler+' to '+b.batter+'</b><p>'+esc(b.commentary)+'</p></div><time>'+clock(b.time)+'</time></div>').join('')
- if(tab==='card')$('feed').innerHTML='<div class="between row"><b>Batting</b>Runs (balls)</div>'+s.players.map((p,i)=>'<div class="between row">'+p.name+(p.out?' · out':i===s.strike?' *':'')+'<b>'+p.runs+' ('+p.balls+')</b></div>').join('')+'<p>Extras · '+(s.runs-s.players.reduce((a,p)=>a+p.runs,0))+'</p>'
- if(tab==='stats')$('feed').innerHTML='<p>Current innings · Runs by batter</p>'+s.players.filter(p=>p.balls).map(p=>'<div class="between row">'+p.name+'<meter min="0" max="'+Math.max(1,s.runs)+'" value="'+p.runs+'"></meter>'+p.runs+'</div>').join('')+'<h3>Last innings</h3>'+(state.summary?.highlights.map(h=>'<p>'+h+'</p>').join('')||'<p>Highlights appear at the innings break.</p>')
-}
-for(const key of ['feed','card','stats'])$(key+'Tab').onclick=e=>{
- document.querySelector('.tabs .active').classList.remove('active')
- e.target.classList.add('active');tab=key;if(state)renderFeed()
-}
-function chat(){
- const box=$('messages'),scroll=box.scrollTop+box.clientHeight>=box.scrollHeight-36
- box.innerHTML=state.chat.map(m=>'<div class="msg"><span>'+esc(m.name[0].toUpperCase())+'</span><div><b>'+esc(m.name)+'</b><time>'+clock(m.time)+'</time><p>'+esc(m.text)+'</p></div></div>').join('')||'<div class="msg"><span>KB</span><div><b>Krikbuzz · Match bot</b><p>Welcome to India vs Australia 🏏<br>Who’s your pick for top scorer?</p></div></div>'
- if(scroll)box.scrollTop=box.scrollHeight
-}
-$('composer').onsubmit=async e=>{
- e.preventDefault();if(!account)return sign()
- try{await api('chat',{text:$('message').value});$('message').value=''}catch(e){toast(e.message)}
-}
-for(const b of document.querySelectorAll('.emoji button'))b.onclick=()=>{$('message').value+=b.textContent;$('message').focus()}
-function connect(){
- const ws=socket=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws?matchId=demo&since='+score().seq)
- ws.onopen=()=>{last=Date.now();ready=true;$('live').textContent='LIVE';render()}
- ws.onmessage=e=>{
-  const m=JSON.parse(e.data)
-  if(m.type==='ball'){
-   last=Date.now()
-   if(m.seq<=score().seq)return
-   if(m.seq!==score().seq+1)return ws.close()
-   state.balls.unshift(m);state.balls.length=Math.min(30,state.balls.length);render()
-   if(m.result==='W'&&alerts){
-    toast('Wicket! '+m.batter+' out')
-    if('Notification' in window&&Notification.permission==='granted')navigator.serviceWorker?.ready.then(r=>r.showNotification('Wicket!',{body:m.commentary}))
-   }
+async function api(route, body) {
+  const headers = { 'Content-Type': 'application/json' }
+  if (account) headers.Authorization = 'Bearer ' + account.token
+  const res = await fetch(route.startsWith('/') ? route : base + route, {
+    method: body ? 'POST' : 'GET',
+    headers,
+    body: JSON.stringify(body),
+  })
+  const result = await res.json()
+  if (res.status === 401 && account) {
+    localStorage.removeItem('auth')
+    account = null
+    identity()
   }
-  if(m.type==='commentary'){const b=state.balls.find(b=>b.seq===m.seq);if(b){b.commentary=m.commentary;renderFeed()}}
-  if(m.type==='chat'){state.chat.push(m);chat()}
-  if(m.type==='leaders'){state.leaders=m.leaders;if(modal.open&&mode==='rank')leaders()}
-  if(m.type==='summary')state.summary=m
- }
- ws.onclose=()=>{ready=false;$('live').textContent='RECONNECTING';render();setTimeout(connect,1300)}
+  if (!res.ok) throw Error(result.error || 'Please try again.')
+  return result
 }
-async function init(){
- try{state=await api('state');render();chat();connect()}
- catch{$('live').textContent='OFFLINE';setTimeout(init,3000)}
+function openPanel(name, html) {
+  mode = name
+  $('modal').innerHTML = html
+  $('error').textContent = ''
+  icons()
+  if (!modal.open) modal.showModal()
+}
+$('close').onclick = () => modal.close()
+function identity() {
+  $('account').textContent = account
+    ? account.user.name.slice(0, 10)
+    : 'Sign in'
+}
+identity()
+function sign(up = false) {
+  if (account) {
+    openPanel(
+      'account',
+      '<h2>' +
+        esc(account.user.name) +
+        '</h2><p>' +
+        esc(account.user.email) +
+        '</p><button class="primary" id="logout">Sign out</button>',
+    )
+    $('logout').onclick = () => {
+      localStorage.removeItem('auth')
+      location.reload()
+    }
+    return
+  }
+  openPanel(
+    'auth',
+    '<h2>' +
+      (up ? 'Create fan account' : 'Sign in to Krikbuzz') +
+      '</h2><form id="auth">' +
+      (up
+        ? '<input name="name" placeholder="Display name" aria-label="Display name" maxlength="36" required>'
+        : '') +
+      '<input type="email" name="email" placeholder="Email" aria-label="Email" required><input type="password" name="password" placeholder="Password · 6+ characters" aria-label="Password" minlength="6" required><button class="primary">' +
+      (up ? 'Create account' : 'Sign in') +
+      '</button></form><button id="switch">' +
+      (up ? 'Already a fan? Sign in' : 'New here? Create an account') +
+      '</button>',
+  )
+  $('switch').onclick = () => sign(!up)
+  $('auth').onsubmit = async (e) => {
+    e.preventDefault()
+    try {
+      account = await api(
+        '/api/auth/' + (up ? 'signup' : 'login'),
+        Object.fromEntries(new FormData(e.target)),
+      )
+      localStorage.auth = JSON.stringify(account)
+      identity()
+      modal.close()
+      state.picks = (await api('state')).picks
+      render()
+    } catch (e) {
+      $('error').textContent = e.message
+    }
+  }
+}
+$('account').onclick = () => sign()
+$('home').onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' })
+$('rank').setAttribute('aria-label', 'Leaderboard')
+function leaders() {
+  openPanel(
+    'rank',
+    '<h2><i data-i="trophy"></i>Leaderboard</h2><p>All innings · 10 points for an exact pick, 3 for a neighbouring bucket.</p>' +
+      (state?.leaders
+        .map(
+          (p, i) =>
+            '<div class="between row"><b>' +
+            (i + 1) +
+            '. ' +
+            esc(p.name) +
+            '</b><span>' +
+            p.points +
+            ' pts</span></div>',
+        )
+        .join('') || 'No scored picks yet. Predict an over to join.'),
+  )
+}
+$('rank').onclick = leaders
+$('ask').onclick = () => {
+  const voice = window.SpeechRecognition || window.webkitSpeechRecognition
+  openPanel(
+    'ask',
+    '<h2><i data-i="sparkles"></i>Ask the match</h2><p>Answers use this innings’ recorded deliveries.</p><button class="sample">Who is the top scorer?</button><button class="sample">What’s the run rate?</button><button class="sample">Who’s on strike?</button><form id="question"><input id="q" aria-label="Question" placeholder="Ask a question…" maxlength="240" required>' +
+      (voice
+        ? '<button type="button" id="mic" aria-label="Speak"><i data-i="mic"></i></button>'
+        : '') +
+      '<button class="primary" aria-label="Ask"><i data-i="arrow-right"></i></button></form><p id="answer" role="status"></p>',
+  )
+  $('question').onsubmit = async (e) => {
+    e.preventDefault()
+    const out = $('answer')
+    out.textContent = 'Checking deliveries…'
+    try {
+      out.textContent = (await api('ask', { question: $('q').value })).answer
+    } catch (e) {
+      out.textContent = e.message
+    }
+  }
+  for (const btn of document.querySelectorAll('.sample'))
+    btn.onclick = () => {
+      $('q').value = btn.textContent
+      $('question').requestSubmit()
+    }
+  if (voice)
+    $('mic').onclick = () => {
+      const rec = new voice()
+      rec.lang = 'en-IN'
+      $('answer').textContent = 'Listening…'
+      rec.onresult = (e) => {
+        if ($('q')) {
+          $('q').value = e.results[0][0].transcript
+          $('question').requestSubmit()
+        }
+      }
+      rec.onerror = () => {
+        if ($('answer'))
+          $('answer').textContent =
+            'Microphone unavailable. Type your question.'
+      }
+      rec.start()
+    }
+}
+$('bell').onclick = async () => {
+  alerts = !alerts
+  $('bell').querySelector('i').dataset.i = alerts ? 'bell-ring' : 'bell'
+  icons()
+  toast(alerts ? 'Wicket alerts on while this page is open' : 'Alerts off')
+  if (alerts && 'Notification' in window) await Notification.requestPermission()
+}
+function bubble(r) {
+  const kind = { 4: 'four', 6: 'six', W: 'out', '': 'blank' }[r] || ''
+  return '<span class="bubble ' + kind + '">' + r + '</span>'
+}
+const flag = (t) =>
+  '<img src="/' + (t ? 'au' : 'in') + '.svg" alt=""> ' + (t ? 'AUS' : 'IND')
+const score = () => state.balls[0].score
+function next() {
+  const s = score(),
+    over = state.balls[0].over
+  return s.ended
+    ? { innings: s.innings + 1, over: 1 }
+    : { innings: s.innings, over: over + 1 }
+}
+function render() {
+  const s = score()
+  $('innings').textContent = (s.team ? '2nd' : '1st') + ' innings  ·  10 overs'
+  $('score').innerHTML =
+    '<div class="big flex"><b class="flex">' +
+    flag(s.team) +
+    '</b>' +
+    s.runs +
+    '/' +
+    s.wickets +
+    '<span>(' +
+    s.overs +
+    ')</span></div><div class="sub flex">' +
+    flag(1 - s.team) +
+    '<span>' +
+    (s.target ? s.target - 1 + ' runs' : 'Yet to bat') +
+    '</span></div><p>CRR &nbsp;<b>' +
+    s.rate +
+    '</b> &nbsp; · &nbsp; ' +
+    (s.ended
+      ? s.target
+        ? s.runs >= s.target
+          ? 'Australia win'
+          : s.runs === s.target - 1
+            ? 'Match tied'
+            : 'India win'
+        : 'Innings complete'
+      : s.target
+        ? 'Need ' + (s.target - s.runs) + ' off ' + (60 - s.legal)
+        : '<b>' + s.players[s.strike].name + '</b> on strike') +
+    '</p>'
+  const remaining =
+    6 - s.recent.filter((x) => x.result !== 'Wd' && x.result !== 'Nb').length
+  $('recent').innerHTML =
+    '<strong>This over</strong>' +
+    s.recent.map((x) => bubble(x.result)).join('') +
+    bubble('').repeat(remaining) +
+    '<small>' +
+    s.overRuns +
+    ' runs</small>'
+  const n = next(),
+    pick = state.picks.find((p) => p.over === n.over && p.innings === n.innings)
+  $('prompt').textContent =
+    n.over > 10
+      ? 'Final over in progress'
+      : 'How many runs in over ' + n.over + '?'
+  $('lock').textContent = pick
+    ? 'Prediction saved · ' + pick.bucket + ' runs'
+    : n.over > 10
+      ? 'Picks reopen next innings'
+      : 'Locks at the first ball · 3 pts for a close pick'
+  document.querySelectorAll('.choices button').forEach((btn, i) => {
+    btn.disabled = !!pick || n.over > 10 || !ready
+    btn.classList.toggle('chosen', pick?.bucket === buckets[i])
+  })
+  renderFeed()
+  localStorage.lastMatch = JSON.stringify({ ...state, picks: [], chat: [] })
+}
+document.querySelectorAll('.choices button').forEach(
+  (btn, i) =>
+    (btn.onclick = async () => {
+      if (!account) return sign()
+      try {
+        state.picks.push(
+          await api('predictions', { ...next(), bucket: buckets[i] }),
+        )
+        render()
+      } catch (e) {
+        toast(e.message)
+      }
+    }),
+)
+function renderFeed() {
+  const s = score()
+  if (tab === 'feed')
+    $('feed').innerHTML = state.balls
+      .map(
+        (b) =>
+          '<div class="delivery"><strong>' +
+          (b.over - 1) +
+          '.' +
+          b.ball +
+          '</strong>' +
+          bubble(b.result) +
+          '<div><b>' +
+          b.bowler +
+          ' to ' +
+          b.batter +
+          '</b><p>' +
+          esc(b.commentary) +
+          '</p></div><time>' +
+          clock(b.time) +
+          '</time></div>',
+      )
+      .join('')
+  if (tab === 'card')
+    $('feed').innerHTML =
+      '<div class="between row"><b>Batting</b>Runs (balls)</div>' +
+      s.players
+        .map(
+          (p, i) =>
+            '<div class="between row">' +
+            p.name +
+            (p.out ? ' · out' : i === s.strike ? ' *' : '') +
+            '<b>' +
+            p.runs +
+            ' (' +
+            p.balls +
+            ')</b></div>',
+        )
+        .join('') +
+      '<p>Extras · ' +
+      (s.runs - s.players.reduce((a, p) => a + p.runs, 0)) +
+      '</p>'
+  if (tab === 'stats')
+    $('feed').innerHTML =
+      '<p>Current innings · Runs by batter</p>' +
+      s.players
+        .filter((p) => p.balls)
+        .map(
+          (p) =>
+            '<div class="between row">' +
+            p.name +
+            '<meter min="0" max="' +
+            Math.max(1, s.runs) +
+            '" value="' +
+            p.runs +
+            '"></meter>' +
+            p.runs +
+            '</div>',
+        )
+        .join('') +
+      '<h3>Last innings</h3>' +
+      (state.summary?.highlights.map((h) => '<p>' + h + '</p>').join('') ||
+        '<p>Highlights appear at the innings break.</p>')
+}
+for (const key of ['feed', 'card', 'stats'])
+  $(key + 'Tab').onclick = (e) => {
+    document.querySelector('.tabs .active').classList.remove('active')
+    e.target.classList.add('active')
+    tab = key
+    if (state) renderFeed()
+  }
+function chat() {
+  const box = $('messages'),
+    scroll = box.scrollTop + box.clientHeight >= box.scrollHeight - 36
+  box.innerHTML =
+    state.chat
+      .map(
+        (m) =>
+          '<div class="msg"><span>' +
+          esc(m.name[0].toUpperCase()) +
+          '</span><div><b>' +
+          esc(m.name) +
+          '</b><time>' +
+          clock(m.time) +
+          '</time><p>' +
+          esc(m.text) +
+          '</p></div></div>',
+      )
+      .join('') ||
+    '<div class="msg"><span>KB</span><div><b>Krikbuzz · Match bot</b><p>Welcome to India vs Australia 🏏<br>Who’s your pick for top scorer?</p></div></div>'
+  if (!state.chat.length && state.balls.length) {
+    const b = state.balls.find((b) => ['W', 4, 6].includes(b.result))
+    if (b)
+      box.innerHTML +=
+        '<div class="msg"><span>KB</span><div><b>Krikbuzz · Match bot</b><time>' +
+        clock(b.time) +
+        '</time><p>' +
+        esc(b.commentary) +
+        '</p></div></div>'
+  }
+  if (scroll) box.scrollTop = box.scrollHeight
+}
+$('composer').onsubmit = async (e) => {
+  e.preventDefault()
+  if (!account) return sign()
+  try {
+    await api('chat', { text: $('message').value })
+    $('message').value = ''
+  } catch (e) {
+    toast(e.message)
+  }
+}
+for (const b of document.querySelectorAll('.emoji button'))
+  b.onclick = () => {
+    $('message').value += b.textContent
+    $('message').focus()
+  }
+function connect() {
+  const ws = (socket = new WebSocket(
+    (location.protocol === 'https:' ? 'wss' : 'ws') +
+      '://' +
+      location.host +
+      '/ws?matchId=demo&since=' +
+      score().seq,
+  ))
+  ws.onopen = () => {
+    last = Date.now()
+    ready = true
+    $('live').textContent = 'LIVE'
+    render()
+  }
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data)
+    if (m.type === 'ball') {
+      last = Date.now()
+      if (m.seq <= score().seq) return
+      if (m.seq !== score().seq + 1) return ws.close()
+      state.balls.unshift(m)
+      state.balls.length = Math.min(30, state.balls.length)
+      render()
+      if (!state.chat.length && ['W', 4, 6].includes(m.result)) chat()
+      if (m.score.ended || (m.legal && m.ball === 6)) {
+        const p = state.picks.find(
+          (p) => p.innings === m.innings && p.over === m.over,
+        )
+        if (p) {
+          const value = m.score.overRuns
+          const distance = Math.abs(
+            buckets.indexOf(p.bucket) - (value <= 5 ? 0 : value <= 10 ? 1 : 2),
+          )
+          toast(
+            'Over ' +
+              m.over +
+              ' · ' +
+              value +
+              ' runs · +' +
+              [10, 3, 0][distance] +
+              ' pts',
+          )
+        }
+      }
+      if (m.result === 'W' && alerts) {
+        toast('Wicket! ' + m.batter + ' out')
+        if ('Notification' in window && Notification.permission === 'granted')
+          navigator.serviceWorker?.ready.then((r) =>
+            r.showNotification('Wicket!', { body: m.commentary }),
+          )
+      }
+    }
+    if (m.type === 'commentary') {
+      const b = state.balls.find((b) => b.seq === m.seq)
+      if (b) {
+        b.commentary = m.commentary
+        renderFeed()
+      }
+    }
+    if (m.type === 'chat') {
+      state.chat.push(m)
+      chat()
+    }
+    if (m.type === 'leaders') {
+      state.leaders = m.leaders
+      if (modal.open && mode === 'rank') leaders()
+    }
+    if (m.type === 'summary') state.summary = m
+  }
+  ws.onclose = () => {
+    ready = false
+    $('live').textContent = 'RECONNECTING'
+    render()
+    setTimeout(connect, 1300)
+  }
+}
+async function init() {
+  try {
+    state = await api('state')
+    render()
+    chat()
+    connect()
+  } catch {
+    $('live').textContent = 'OFFLINE'
+    setTimeout(init, 3000)
+  }
 }
 icons()
-if(state){render();chat()}
+if (state) {
+  render()
+  chat()
+}
 init()
-setInterval(()=>{if(ready&&Date.now()-last>9000)socket.close()},4000)
-if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js')
+setInterval(() => {
+  if (ready && Date.now() - last > 9000) socket.close()
+}, 4000)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js')
