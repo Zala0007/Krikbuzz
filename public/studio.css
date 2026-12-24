@@ -401,3 +401,16 @@ section {
     gap: 4px;
   }
 }
+#previous {
+  font-size: 12px;
+  margin-bottom: 14px;
+  color: #514592;
+}
+#previous summary {
+  cursor: pointer;
+  font-weight: 800;
+}
+#turns {
+  max-height: 150px;
+  overflow: auto;
+}

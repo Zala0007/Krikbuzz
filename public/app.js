@@ -74,7 +74,10 @@ function sign(up = false) {
         esc(account.user.email) +
         '</p><button class="primary" id="logout">Sign out</button>',
     )
-    $('logout').onclick = () => {
+    $('logout').onclick = async () => {
+      try {
+        await api('/api/auth/logout', {})
+      } catch {}
       localStorage.removeItem('auth')
       location.reload()
     }
@@ -155,6 +158,7 @@ $('ask').onclick = () => {
  <div class="askHint">Ask about players, overs or the chase. Answers come from this game’s recorded deliveries.</div>
  <div id="samples">${samples.map((t) => '<button class="sample">' + t + '</button>').join('')}</div>
  <div id="conversation" hidden>
+ <details id="previous" hidden><summary>Earlier questions</summary><div id="turns"></div></details>
  <div id="asked"></div>
  <div id="answer" role="status"></div>
  <button type="button" id="read" hidden></button>
@@ -181,6 +185,7 @@ $('ask').onclick = () => {
   let recognition,
     utterance,
     request = 0
+  const history = []
   const current = () => modal.open && out === $('answer')
   function stopReading() {
     if (utterance) {
@@ -235,8 +240,30 @@ $('ask').onclick = () => {
     status.textContent = hint
     input.value = ''
     try {
-      const response = await api('ask', { question })
+      const game = state ? Math.ceil(score().innings / 2) : null
+      const lastTurn = history.at(-1)
+      const subject =
+        lastTurn?.game === game
+          ? lastTurn.text.match(
+              /^[A-Z]\. ([A-Za-z]+) (?:leads|scored|is on strike|took|bowled|fell)/,
+            )?.[1]
+          : null
+      const resolved = subject
+        ? question.replace(
+            /\b(his|he|him)\b/gi,
+            (w) => subject + (w.toLowerCase() === 'his' ? "'s" : ''),
+          )
+        : question
+      const response = await api('ask', { question: resolved.slice(0, 240) })
       if (!current() || id !== request) return
+      $('previous').hidden = !history.length
+      $('turns').innerHTML = history
+        .map(
+          (h) => '<p><b>' + esc(h.question) + '</b><br>' + esc(h.text) + '</p>',
+        )
+        .join('')
+      history.push({ game, question, text: response.answer })
+      if (history.length > 8) history.shift()
       out.textContent = response.answer
       read.hidden = !canRead
       if (spoken) speak()
@@ -431,7 +458,8 @@ function render() {
     bubble('').repeat(remaining) +
     '<small>' +
     s.overRuns +
-    ' runs</small>'
+    (s.overRuns === 1 ? ' run' : ' runs') +
+    '</small>'
   const batterLine = (p, strike) =>
     '<div><small>' +
     (strike ? 'On strike' : 'Non-striker') +
@@ -662,13 +690,16 @@ function connect() {
       state.leaders = m.leaders
       if (modal.open && mode === 'rank') leaders()
     }
-    if (m.type === 'summary') state.summary = m
+    if (m.type === 'summary') {
+      state.summary = m
+      if (tab === 'stats') renderFeed()
+    }
   }
   ws.onclose = () => {
     ready = false
     $('live').textContent = 'RECONNECTING'
     render()
-    setTimeout(connect, 1300)
+    setTimeout(connect, 600 + Math.random() * 900)
   }
 }
 async function init() {

@@ -2,7 +2,9 @@
 
 [Open the India vs Australia match centre](https://krikbuzz-live.flashy-lingo.workers.dev) · [Architecture and walkthrough](ARCHITECTURE.md)
 
-A ten-over simulation with a hand-drawn stadium, live score, wickets, commentary, over predictions, leaderboard and moderated chat. Ask about the leading scorer, striker, target or current run rate. The bell enables wicket alerts while the page stays connected. Voice input depends on browser speech recognition.
+A ten-over simulation with a hand-drawn stadium, live score, commentary, predictions and moderated chat. Tap a bar to inspect every ball of an over. Select **Go live** to follow play again. The **Scorecard** includes batting and bowling figures. **Insights** compares both innings, marks wickets on the runs chart and shows the latest three highlights.
+
+The bell requests permission for 15 minutes of background wicket notifications. Select it again to stop. If browser push registration fails the page offers connected-tab alerts. On a supported phone, install the PWA from the browser menu and visit the scorecard once online before going offline.
 
 ## Run locally
 
@@ -26,9 +28,13 @@ npm test
 node contract.js
 node browser.js
 node voice.test.js
+node studio.test.js http://127.0.0.1:8787
+node fanout.js http://127.0.0.1:8787 50 12
 ```
 
-Keep the local server running for the last two. Both scripts accept a base URL as their first argument. Contract tests create an actual fan and prediction. The local chat burst sends four messages and expects the sixth attempt including a blocked insult to receive 429. The WebSocket check opens 50 sockets, verifies continuity and compares replay with REST. It estimates clock offset using the lowest round trip of five samples. Browser checks use a fresh Chrome context, three widths and an offline reload.
+Keep the server running for all checks except npm test. Pass the base URL as the first argument. Contract tests create a fan and prediction. The local chat burst expects the sixth attempt, including a blocked insult, to receive 429. Browser tests cover three widths, an offline reload, voice events and an injected service worker push event. A real push provider and device are still needed to verify end-to-end notification delivery.
+
+The read-only fanout check waits for every socket to connect, validates each sequence, estimates clock offset using the shortest of five round trips and measures every delivery in the sample. [A public run on 24 December](https://github.com/Zala0007/Krikbuzz/actions/runs/51635514376) recorded 600 events across 50 clients, p95 of 115.5 ms and max of 145.5 ms with ±112.5 ms clock uncertainty. A separate connection saw 19 out of 400 over one second. Network paths affect these timings.
 
 ### Asking about play
 
@@ -38,13 +44,13 @@ Try “How did Rohit perform?”, “What happened on ball 0.2?”, “What was 
 
 ### Publish
 
-Run `npx wrangler login`, then `npm run deploy` in a Cloudflare account with Workers AI and SQLite Durable Objects enabled. Visit /api/matches to start the demo. Use `npx wrangler secret put ADMIN_TOKEN` if required. Check the account's request, inference and storage quotas before prolonged operation. The preview URL requires its owner to claim the temporary account for continued access.
+Run `npx wrangler login`, then `npm run deploy` in a Cloudflare account with Workers AI and SQLite Durable Objects enabled. Visit /api/matches to start the demo. Use `npx wrangler secret put ADMIN_TOKEN` for the private operator credential. Check request, inference and storage quotas before prolonged operation.
 
 ### Feature status
 
 - Implemented the required endpoints, match-scoped sockets, ordered catch-up, over locks, adjacent scoring, chat rate limit and server-side roles. The demo is the only fixture.
 - AI uses constrained commentary, question classification, fan text classification and ordering of three innings highlights. Each has a local fallback. The generated reaction arrives separately from the score. Model outages or quota limits can leave only the fallback.
-- Offline last scorecard, optional voice questions and connected-page notifications are included. No background push subscription or Redis cluster.
+- Offline scorecard, optional voice questions, Web Push and two Redis gateway replicas are implemented. The public Worker uses direct Durable Object fan-out. [The Redis integration run](https://github.com/Zala0007/Krikbuzz/actions/runs/51634859364) exercises two separate Node processes against a real Redis service.
 - Limitations include a single writer, no email verification, in-memory rate windows, and replay costs for very old cursors. The frontend shows the newest 30 deliveries. Use the REST endpoint for earlier history.
 
 ### AI usage log

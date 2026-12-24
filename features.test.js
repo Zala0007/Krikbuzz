@@ -5,6 +5,40 @@ import { keys, validSubscription } from './push.js'
 import { history, packet } from './stream.js'
 import { start, deliver } from './game.js'
 import { inningsReport } from './highlights.js'
+import { Match } from './server.js'
+import { commentary } from './ai.js'
+test('match enrichment stores and broadcasts the finished innings', async () => {
+  const ball = deliver(start(2, 60, 1), 1)
+  const events = []
+  let record
+  await Match.prototype.enrich.call(
+    {
+      env: {},
+      gameRows: () => [ball],
+      query: (_, id, data) => {
+        record = { id, data }
+      },
+      send: (m) => events.push(m),
+    },
+    ball,
+  )
+  assert.equal(record.id, 2)
+  assert.equal(events[0].type, 'summary')
+  assert.deepEqual(JSON.parse(record.data), events[0])
+})
+test('only a validated reaction for the same outcome can be reused', async () => {
+  const cache = new Map()
+  await commentary(
+    { AI: { run: async () => ({ response: 'What a hit!' }) } },
+    deliver(start(), 6),
+    cache,
+  )
+  const b = deliver(start(), 6)
+  assert.match(await commentary({}, b, cache), /What a hit!/)
+  assert.equal(b.reactionSource, 'cached')
+  const dot = deliver(start(), 0)
+  assert.equal(await commentary({}, dot, cache), dot.commentary)
+})
 test('push signs an encrypted browser payload without exposing keys', async () => {
   const data = new Map()
   const store = { get: (k) => data.get(k), put: (k, v) => data.set(k, v) }

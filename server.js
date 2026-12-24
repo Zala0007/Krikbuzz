@@ -93,6 +93,7 @@ export class Match {
         (x) => JSON.parse(x.data).score,
       )[0] || start()
     this.limits = new Map()
+    this.reactions = new Map()
     this.catchingUp = new Set()
   }
   send(data) {
@@ -141,7 +142,7 @@ export class Match {
           .filter((x) => x.innings === b.innings)
           .reverse()
       : []
-    const line = await commentary(this.env, b)
+    const line = await commentary(this.env, b, this.reactions)
     if (line !== b.commentary) {
       b.commentary = line
       this.query(
@@ -155,7 +156,7 @@ export class Match {
       const summary = await inningsReport(this.env, b.score, rows)
       this.query(
         'INSERT OR REPLACE INTO summaries VALUES(?,?)',
-        s.innings,
+        summary.innings,
         JSON.stringify(summary),
       )
       this.send(summary)
@@ -280,8 +281,17 @@ export class Match {
         return await this.auth(path.split('/').pop(), body)
       }
       const ws = path === '/ws' && url.searchParams.get('matchId') === 'demo'
+      if (path === '/api/auth/logout' && !get) {
+        const token = req.headers
+          .get('Authorization')
+          ?.match(/^Bearer (.+)$/i)?.[1]
+        if (token) sql('DELETE FROM sessions WHERE token=?', token)
+        return json({ status: 'ok' })
+      }
       check(
-        ws || path === '/api/matches' || path.startsWith('/api/matches/demo/'),
+        ws ||
+          path === '/api/matches' ||
+          /^\/api\/matches\/demo\/[a-z-]+$/.test(path),
         'Match not found',
         404,
       )
