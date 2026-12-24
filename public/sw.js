@@ -1,4 +1,36 @@
-const cacheName = 'krikbuzz-2'
+const cacheName = 'krikbuzz-3'
+self.addEventListener('push', (event) => {
+  const data = event.data?.json()
+  if (data?.body)
+    event.waitUntil(
+      self.registration.showNotification('Wicket! · Krikbuzz Live', {
+        body: data.body,
+        tag: 'demo-wicket',
+        icon: '/mark.svg',
+      }),
+    )
+})
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((list) => list[0]?.focus() || self.clients.openWindow('/')),
+  )
+})
+self.addEventListener('activate', (event) =>
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith('krikbuzz-') && k !== cacheName)
+            .map((k) => caches.delete(k)),
+        ),
+      ),
+  ),
+)
 self.addEventListener('install', (e) =>
   e.waitUntil(
     caches
@@ -8,6 +40,8 @@ self.addEventListener('install', (e) =>
           '/',
           '/app.js',
           '/style.css',
+          '/studio.css',
+          '/studio.js',
           '/mark.svg',
           '/in.svg',
           '/au.svg',

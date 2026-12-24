@@ -308,12 +308,75 @@ $('ask').onclick = () => {
     { once: true },
   )
 }
-$('bell').onclick = async () => {
-  alerts = !alerts
-  $('bell').querySelector('i').dataset.i = alerts ? 'bell-ring' : 'bell'
+function showAlerts() {
+  const active = Number(localStorage.wicketExpiry) > Date.now()
+  $('bell').querySelector('i').dataset.i = active ? 'bell-ring' : 'bell'
+  $('bell').setAttribute(
+    'aria-label',
+    active ? 'Stop wicket alerts' : 'Enable wicket alerts for 15 minutes',
+  )
+  $('bell').title = active
+    ? 'Wicket alerts until ' + clock(Number(localStorage.wicketExpiry))
+    : 'Wicket alerts for 15 minutes'
+  $('bell').classList.toggle('enabled', active)
   icons()
-  toast(alerts ? 'Wicket alerts on while this page is open' : 'Alerts off')
-  if (alerts && 'Notification' in window) await Notification.requestPermission()
+  return active
+}
+showAlerts()
+setInterval(showAlerts, 30000)
+$('bell').onclick = async () => {
+  if (
+    !('Notification' in window) ||
+    !('serviceWorker' in navigator) ||
+    !('PushManager' in window)
+  ) {
+    alerts = !alerts
+    toast(alerts ? 'Wicket alerts on while this tab stays open' : 'Alerts off')
+    return
+  }
+  $('bell').disabled = true
+  try {
+    if (
+      Notification.permission !== 'granted' &&
+      (await Notification.requestPermission()) !== 'granted'
+    )
+      return toast(
+        'Allow notifications in your browser settings to receive wicket alerts.',
+      )
+    const reg = await navigator.serviceWorker.ready
+    const enabled = !showAlerts()
+    let sub = await reg.pushManager.getSubscription()
+    if (enabled && !sub) {
+      const { publicKey } = await api('alerts')
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: publicKey,
+      })
+    }
+    if (sub) {
+      const { expires } = await api('alerts', {
+        enabled,
+        subscription: sub.toJSON(),
+      })
+      localStorage.wicketExpiry = expires
+      if (!enabled) await sub.unsubscribe()
+    } else localStorage.removeItem('wicketExpiry')
+    alerts = false
+    toast(
+      showAlerts()
+        ? 'Background wicket alerts on for 15 minutes'
+        : 'Wicket alerts off',
+    )
+  } catch {
+    alerts = !alerts
+    toast(
+      alerts
+        ? 'Push unavailable. Wicket alerts on for this tab only.'
+        : 'Tab alerts off.',
+    )
+  } finally {
+    $('bell').disabled = false
+  }
 }
 function bubble(r) {
   const kind = { 4: 'four', 6: 'six', W: 'out', '': 'blank' }[r] || ''
@@ -407,6 +470,7 @@ function render() {
     btn.disabled = !!pick || n.over > 10 || !ready
     btn.classList.toggle('chosen', pick?.bucket === buckets[i])
   })
+  Studio.update(state, s)
   renderFeed()
   localStorage.lastMatch = JSON.stringify({ ...state, picks: [], chat: [] })
 }
@@ -468,46 +532,8 @@ function renderFeed() {
         )
         .join('') ||
       '<p class="empty">No matching deliveries in the recent feed.</p>'
-  if (tab === 'card')
-    $('feed').innerHTML =
-      '<div class="between row"><b>Batting</b>Runs (balls)</div>' +
-      s.players
-        .map(
-          (p, i) =>
-            '<div class="between row">' +
-            p.name +
-            (p.out ? ' · out' : i === s.strike ? ' *' : '') +
-            '<b>' +
-            p.runs +
-            ' (' +
-            p.balls +
-            ')</b></div>',
-        )
-        .join('') +
-      '<p>Extras · ' +
-      (s.runs - s.players.reduce((a, p) => a + p.runs, 0)) +
-      '</p>'
-  if (tab === 'stats')
-    $('feed').innerHTML =
-      '<p>Current innings · Runs by batter</p>' +
-      s.players
-        .filter((p) => p.balls)
-        .map(
-          (p) =>
-            '<div class="between row">' +
-            p.name +
-            '<meter min="0" max="' +
-            Math.max(1, s.runs) +
-            '" value="' +
-            p.runs +
-            '"></meter>' +
-            p.runs +
-            '</div>',
-        )
-        .join('') +
-      '<h3>Last innings</h3>' +
-      (state.summary?.highlights.map((h) => '<p>' + h + '</p>').join('') ||
-        '<p>Highlights appear at the innings break.</p>')
+  if (tab === 'card') $('feed').innerHTML = Studio.card()
+  if (tab === 'stats') $('feed').innerHTML = Studio.insights(state.summary)
 }
 for (const key of ['feed', 'card', 'stats'])
   $(key + 'Tab').onclick = (e) => {
@@ -567,7 +593,7 @@ function connect() {
     (location.protocol === 'https:' ? 'wss' : 'ws') +
       '://' +
       location.host +
-      '/ws?matchId=demo&since=' +
+      '/ws?matchId=demo&view=card&since=' +
       score().seq,
   ))
   ws.onopen = () => {
@@ -582,6 +608,11 @@ function connect() {
       last = Date.now()
       if (m.seq <= score().seq) return
       if (m.seq !== score().seq + 1) return ws.close()
+      if (!m.score?.players) return location.reload()
+      if (m.innings !== score().innings && !m.score.team) state.game = []
+      state.game ??= []
+      const { score: card, ...delivery } = m
+      state.game.unshift({ ...delivery, total: card.runs, down: card.wickets })
       state.balls.unshift(m)
       state.balls.length = Math.min(30, state.balls.length)
       render()
@@ -595,6 +626,7 @@ function connect() {
           const distance = Math.abs(
             buckets.indexOf(p.bucket) - (value <= 5 ? 0 : value <= 10 ? 1 : 2),
           )
+          p.points = [10, 3, 0][distance]
           toast(
             'Over ' +
               m.over +
@@ -623,6 +655,7 @@ function connect() {
     }
     if (m.type === 'chat') {
       state.chat.push(m)
+      state.chat = state.chat.slice(-60)
       chat()
     }
     if (m.type === 'leaders') {
@@ -649,6 +682,7 @@ async function init() {
     setTimeout(init, 3000)
   }
 }
+$('mobileAsk').onclick = () => $('ask').click()
 icons()
 if (state) {
   render()

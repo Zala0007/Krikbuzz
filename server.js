@@ -1,5 +1,8 @@
 import { start, deliver, next, buckets, points } from './game.js'
-import { answer, commentary, abusive, infer, model, outputText } from './ai.js'
+import { packet, history, replayPage } from './stream.js'
+import { keys, validSubscription, wicketPush } from './push.js'
+import { answer, commentary, abusive, model, outputText } from './ai.js'
+import { inningsReport } from './highlights.js'
 const json = (value, status = 200) =>
   Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } })
 function check(ok, message, status = 400) {
@@ -82,18 +85,25 @@ export class Match {
    CREATE TABLE IF NOT EXISTS picks(innings INTEGER,overNum INTEGER,id TEXT,bucket TEXT,points INTEGER,PRIMARY KEY(innings,overNum,id));
    CREATE TABLE IF NOT EXISTS chat(id TEXT,name TEXT,text TEXT,time INTEGER);
    CREATE TABLE IF NOT EXISTS summaries(innings INTEGER PRIMARY KEY,data TEXT);
+   CREATE TABLE IF NOT EXISTS alerts(endpoint TEXT PRIMARY KEY,data TEXT,expires INTEGER);
+   CREATE INDEX IF NOT EXISTS settled_picks ON picks(id,points) WHERE points IS NOT NULL;
   `)
     this.score =
       this.query('SELECT data FROM balls ORDER BY seq DESC LIMIT 1').map(
         (x) => JSON.parse(x.data).score,
       )[0] || start()
     this.limits = new Map()
+    this.catchingUp = new Set()
   }
   send(data) {
-    const msg = JSON.stringify(data)
+    const msg = packet(data)
+    const full = data.type === 'ball' ? packet(data, true) : msg
     for (const ws of this.ctx.getWebSockets())
       try {
-        ws.send(msg)
+        if (this.catchingUp.has(ws)) continue
+        ws.send(
+          msg !== full && this.ctx.getTags(ws).includes('full') ? full : msg,
+        )
       } catch {}
   }
   leaders() {
@@ -119,11 +129,18 @@ export class Match {
           )
     })
     this.send(b)
+    if (b.result === 'W')
+      this.ctx.waitUntil(wicketPush(this.query, this.db, structuredClone(b)))
     if (complete) this.send({ type: 'leaders', leaders: this.leaders() })
     this.ctx.waitUntil(this.enrich(structuredClone(b)))
     return b
   }
   async enrich(b) {
+    const rows = b.score.ended
+      ? this.gameRows()
+          .filter((x) => x.innings === b.innings)
+          .reverse()
+      : []
     const line = await commentary(this.env, b)
     if (line !== b.commentary) {
       b.commentary = line
@@ -135,27 +152,7 @@ export class Match {
       this.send({ type: 'commentary', seq: b.seq, commentary: line })
     }
     if (b.score.ended) {
-      const s = b.score,
-        top = [...s.players].sort((a, b) => b.runs - a.runs)[0]
-      const highlights = [
-        s.runs + '/' + s.wickets + ' in ' + s.overs + ' overs',
-        top.name + ' led with ' + top.runs + ' runs',
-        s.rate + ' runs per over',
-      ]
-      const order = await infer(
-        this.env,
-        'Order highlights by importance. Return the three indices 0,1,2 in preferred order.',
-        highlights,
-      )
-      const ids = order.match(/[012]/g) || []
-      const summary = {
-        type: 'summary',
-        innings: s.innings,
-        highlights:
-          ids.length === 3 && new Set(ids).size === 3
-            ? ids.map((i) => highlights[i])
-            : highlights,
-      }
+      const summary = await inningsReport(this.env, b.score, rows)
       this.query(
         'INSERT OR REPLACE INTO summaries VALUES(?,?)',
         s.innings,
@@ -174,12 +171,35 @@ export class Match {
   webSocketClose(ws) {
     ws.close()
   }
-  replay(since, send) {
-    for (const { data } of this.db.sql.exec(
-      'SELECT data FROM balls WHERE seq>? ORDER BY seq',
-      since,
-    ))
-      send(data)
+  async replay(ws, since, full) {
+    this.catchingUp.add(ws)
+    try {
+      while (since < this.score.seq && ws.readyState === 1) {
+        const rows = replayPage(this.db, since)
+        if (!rows.length) throw Error('Missing replay row')
+        for (const row of rows)
+          ws.send(full ? row.data : packet(JSON.parse(row.data)))
+        since = rows.at(-1).seq
+        // Re-read the latest sequence after yielding. The last send and promotion are synchronous.
+        if (since < this.score.seq)
+          await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+    } catch {
+      ws.close(1011, 'Resume with last received sequence')
+    } finally {
+      this.catchingUp.delete(ws)
+    }
+  }
+  gameRows() {
+    const rows = []
+    for (const row of this.db.sql.exec(
+      'SELECT data FROM balls ORDER BY seq DESC',
+    )) {
+      const b = JSON.parse(row.data)
+      if (b.innings < this.score.innings - this.score.team) break
+      rows.push(b)
+    }
+    return rows
   }
   limit(id, n, ms) {
     const now = Date.now(),
@@ -187,6 +207,9 @@ export class Match {
     check(times.length < n, 'Slow down and try again shortly.', 429)
     times.push(now)
     this.limits.set(id, times)
+    if (this.limits.size > 1000)
+      for (const [key, list] of this.limits)
+        if (list.at(-1) < now - 60000) this.limits.delete(key)
   }
   async auth(action, body) {
     const email = field(body.email, 254).toLowerCase(),
@@ -274,8 +297,9 @@ export class Match {
           426,
         )
         const [client, server] = Object.values(new WebSocketPair())
-        this.ctx.acceptWebSocket(server)
-        this.replay(since, (data) => server.send(data))
+        const full = url.searchParams.get('view') === 'card'
+        this.ctx.acceptWebSocket(server, [full ? 'full' : 'compact'])
+        this.ctx.waitUntil(this.replay(server, since, full))
         return new Response(null, { status: 101, webSocket: client })
       }
       const token = req.headers
@@ -289,6 +313,25 @@ export class Match {
           Date.now(),
         )[0]
       const route = path.split('/').pop()
+      if (route === 'alerts') {
+        if (get) {
+          this.vapid ??= keys(this.db)
+          return json({ publicKey: (await this.vapid).publicKey })
+        }
+        this.limit('alerts:' + req.headers.get('CF-Connecting-IP'), 10, 60000)
+        const sub = body.subscription
+        check(validSubscription(sub), 'Invalid browser subscription')
+        const expires = body.enabled === true ? Date.now() + 900000 : 0
+        if (expires)
+          sql(
+            'INSERT OR REPLACE INTO alerts VALUES(?,?,?)',
+            sub.endpoint,
+            JSON.stringify(sub),
+            expires,
+          )
+        else sql('DELETE FROM alerts WHERE endpoint=?', sub.endpoint)
+        return json({ expires })
+      }
       if (get) {
         if (path === '/api/matches')
           return json({
@@ -302,9 +345,7 @@ export class Match {
             ],
           })
         if (route === 'balls') {
-          const data = []
-          this.replay(since, (x) => data.push(x))
-          return new Response('{"balls":[' + data.join(',') + ']}', {
+          return new Response(history(this.db, since, this.score.seq), {
             headers: {
               'Content-Type': 'application/json',
               'Cache-Control': 'no-store',
@@ -316,6 +357,11 @@ export class Match {
         if (route === 'state')
           return json({
             serverTime: Date.now(),
+            game: this.gameRows().map(({ score, ...b }) => ({
+              ...b,
+              total: score.runs,
+              down: score.wickets,
+            })),
             balls: sql('SELECT data FROM balls ORDER BY seq DESC LIMIT 30').map(
               (x) => JSON.parse(x.data),
             ),
@@ -338,15 +384,7 @@ export class Match {
         if (route === 'ask') {
           this.limit('ask:' + req.headers.get('CF-Connecting-IP'), 20, 60000)
           // Read just this game, newest first, stopping at the previous game's boundary.
-          const deliveries = []
-          const first = this.score.innings - this.score.team
-          for (const row of this.db.sql.exec(
-            'SELECT data FROM balls ORDER BY seq DESC',
-          )) {
-            const b = JSON.parse(row.data)
-            if (b.innings < first) break
-            deliveries.push(b)
-          }
+          const deliveries = this.gameRows()
           return json({
             answer: await answer(
               this.env,

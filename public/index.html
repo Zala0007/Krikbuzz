@@ -8,6 +8,8 @@
     <link rel="manifest" href="/app.webmanifest" />
     <link rel="icon" href="/mark.svg" />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/studio.css" />
+    <script src="/studio.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
@@ -50,8 +52,21 @@
               ><span id="innings">Connecting…</span>
             </div>
             <div id="score" aria-live="polite">Loading match…</div>
+            <div id="metric"></div>
+            <div class="rail"><div id="progress"></div></div>
             <div id="recent" class="flex"></div>
             <div id="crease"></div>
+          </section>
+          <section id="momentum" aria-label="Runs per over">
+            <div class="between">
+              <h2><i data-i="activity"></i>Over by over</h2>
+              <small id="pulseLabel"></small>
+            </div>
+            <div id="columns"></div>
+            <div class="between">
+              <div id="overDetail"></div>
+              <button id="follow" hidden>Go live</button>
+            </div>
           </section>
           <section id="panel">
             <div class="tabs flex">
@@ -78,6 +93,7 @@
               <button>0–5</button><button>6–10</button><button>11+</button>
             </div>
             <small id="lock" role="status">One pick per over</small>
+            <div id="myPick"></div>
           </section>
           <section id="chat">
             <div class="between">
@@ -104,6 +120,13 @@
         </aside>
       </div>
     </main>
+    <nav id="mobileNav" aria-label="Jump to section">
+      <a href="#hero"><i data-i="radio"></i>Match</a>
+      <a href="#predict"><i data-i="target"></i>Predict</a>
+      <a href="#panel"><i data-i="list"></i>Feed</a>
+      <a href="#chat"><i data-i="messages-square"></i>Chat</a>
+      <button id="mobileAsk"><i data-i="audio-lines"></i>Ask</button>
+    </nav>
     <dialog>
       <button id="close" aria-label="Close"><i data-i="x"></i></button>
       <div id="modal"></div>
