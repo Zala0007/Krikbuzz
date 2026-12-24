@@ -1,8 +1,12 @@
+export const model = '@cf/google/gemma-4-26b-a4b-it'
+export const outputText = output =>
+  output?.choices?.[0]?.message?.content || output?.response || ''
 export async function infer(env, instruction, data) {
   if (!env.AI) return ''
   try {
     const output = await Promise.race([
-      env.AI.run('@cf/meta/llama-3.2-1b-instruct', {
+      env.AI.run(model, {
+        chat_template_kwargs: { enable_thinking: false },
         messages: [
           { role: 'system', content: instruction },
           { role: 'user', content: JSON.stringify(data) },
@@ -12,8 +16,8 @@ export async function infer(env, instruction, data) {
       }),
       new Promise((resolve) => setTimeout(resolve, 4500)),
     ])
-    if (!output?.response) console.warn('No AI response')
-    return output?.response?.trim() || ''
+    if (!outputText(output)) console.warn('No AI response')
+    return outputText(output).trim()
   } catch (e) {
     console.warn('Inference unavailable', e.message?.slice(0, 160))
     return ''

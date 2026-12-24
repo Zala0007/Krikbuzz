@@ -38,6 +38,27 @@ test('bucket edges and adjacent picks', () => {
   assert.equal(points(11, '0-5'), 0)
   assert.equal(points(0, '11+'), 0)
 })
+test('Gemma response adds commentary without changing delivery facts', async () => {
+  const env = {
+    AI: { run: async () => ({ choices: [{ message: { content: 'What a hit!' } }] }) },
+  }
+  const b = deliver(start(), 6)
+  const before = structuredClone(b.score)
+  assert.match(await commentary(env, b), /What a hit! Six! R. Sharma adds 6/)
+  assert.deepEqual(b.score, before)
+  assert.equal(b.ai, true)
+})
+test('a full innings ends on the sixtieth legal delivery', () => {
+  const s = start()
+  for (let i = 0; i < 59; i++) deliver(s, 0)
+  deliver(s, 'Wd')
+  assert.equal(s.ended, false)
+  assert.equal(s.overs, '9.5')
+  deliver(s, 4)
+  assert.equal(s.ended, true)
+  assert.deepEqual(next(s), { innings: 2, over: 1 })
+  assert.equal(deliver(s, 1).score.target, 6)
+})
 test('untrusted generated stats cannot reach readers', async () => {
   const env = {
     AI: { run: async () => ({ response: '999 runs by an alien' }) },

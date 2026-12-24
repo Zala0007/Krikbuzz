@@ -1,5 +1,5 @@
 import { start, deliver, next, buckets, points } from './game.js'
-import { answer, commentary, abusive, infer } from './ai.js'
+import { answer, commentary, abusive, infer, model, outputText } from './ai.js'
 const json = (value, status = 200) =>
   Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } })
 function check(ok, message, status = 400) {
@@ -37,11 +37,12 @@ let modelCheck
 async function probeModel(env) {
   if (!env.AI) return { status: 'local' }
   try {
-    const output = await env.AI.run('@cf/meta/llama-3.2-1b-instruct', {
+    const output = await env.AI.run(model, {
+      chat_template_kwargs: { enable_thinking: false },
       messages: [{ role: 'user', content: 'Reply with OK' }],
       max_tokens: 8,
     })
-    return { status: output?.response ? 'ok' : 'empty' }
+    return { status: outputText(output) ? 'ok' : 'empty' }
   } catch (e) {
     const code = String(e.message).match(/\b\d{3,5}\b/)?.[0]
     const reason = ['quota', 'permission', 'temporary', 'authorized', 'model', 'limit', 'account'].find(word=>String(e.message).toLowerCase().includes(word))

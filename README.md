@@ -42,6 +42,6 @@ Run `npx wrangler login`, then `npm run deploy` in a Cloudflare account with Wor
 
 ### AI usage log
 
-Codex assisted with design, the original SVG stadium, frontend, server, tests, documentation and deployment on 24 Dec 2026. Runtime inference uses the Workers AI Llama binding in ai.js. Stored deliveries and the scoring engine supply numeric facts. No API credentials are required in the browser.
+Codex assisted with design, the original SVG stadium, frontend, server, tests, documentation and deployment on 24 Dec 2026. Runtime inference uses Gemma 4 on Workers AI in ai.js. Stored deliveries and the scoring engine supply numeric facts. No API credentials are required in the browser. Check GET /api/ai-status for model availability.
 
 Fonts are Manrope and Space Grotesk from Fontsource. Icons are from Lucide. Their licenses are included in public.
