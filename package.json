@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "node --test game.test.js questions.test.js",
+    "test": "node --test game.test.js questions.test.js features.test.js",
     "dev": "wrangler dev --local --config local.jsonc",
     "deploy": "wrangler deploy"
   },
