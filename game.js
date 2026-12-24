@@ -7,7 +7,7 @@ export function start(innings=1,seq=0,target=null){
  return {innings,seq,target,team:(innings-1)%2,runs:0,wickets:0,legal:0,rate:'0.00',overs:'0.0',strike:0,partner:1,players:teams[(innings-1)%2].map(name=>({name,runs:0,balls:0})),recent:[],overRuns:0,ended:false}
 }
 export function next(s){
- return s.ended?{innings:s.innings+1,over:1}:{innings:s.innings,over:Math.ceil(s.legal/6)+1}
+ return s.ended?{innings:s.innings+1,over:1}:{innings:s.innings,over:(s.recent.at(-1)?.over||0)+1}
 }
 export function points(total,bucket){
  const distance=Math.abs((total<=5?0:total<=10?1:2)-buckets.indexOf(bucket))
@@ -35,6 +35,6 @@ export function deliver(s,result=outcomes[Math.floor(Math.random()*outcomes.leng
  s.rate=s.legal?(6*s.runs/s.legal).toFixed(2):'0.00'
  s.ended=s.legal===60||s.wickets===10||!!(s.target&&s.runs>=s.target)
  const label=({W:'Out!',Wd:'Wide, one extra.',Nb:'No ball, one extra.',0:'Dot ball.',4:'Four!',6:'Six!'})[result]||runs+' run'+(runs===1?'.':'s.')
- const options=[bowler+' to '+batter.name+'. '+label,label+' '+batter.name+' facing '+bowler+'.',batter.name+' against '+bowler+'. '+label]
- return {type:'ball',seq:s.seq,innings:s.innings,over,ball,result,runs,legal,batter:batter.name,bowler,commentary:options[0],options,score:s,time:Date.now()}
+ const detail=({0:'No change to the score.',1:'The batters cross.',2:'A pair for '+batter.name+'.',3:'Three added to the total.',4:'A boundary for '+batter.name+'.',6:'All the way for six.',W:batter.name+' has to go.',Wd:'Another delivery to come.',Nb:'Another delivery to come.'})[result]
+ return {type:'ball',seq:s.seq,innings:s.innings,over,ball,result,runs,legal,batter:batter.name,bowler,label,commentary:label+' '+detail,score:s,time:Date.now()}
 }

@@ -14,7 +14,7 @@ export async function commentary(env,b){
  const words=line.match(/[a-zA-Z]+/g)||[]
  const allowed='B P R to facing against from delivers and for with comes here is the result'.split(' ')
  if(!/^[a-zA-Z .,!:—-]+$/.test(line)||!words.every(w=>allowed.includes(w))||!['B','P','R'].every(w=>words.filter(x=>x===w).length===1))return b.commentary
- return line.replace(/\b[BPR]\b/g,w=>({B:batter,P:bowler,R:b.commentary.split('. ').slice(-1)[0].replace(/[.!]$/,'')})[w])
+ return line.replace(/\b[BPR]\b/g,w=>({B:batter,P:bowler,R:b.label.replace(/[.!]$/,'')})[w])
 }
 export async function abusive(env,text){
  if(/\b(f+u+c+k\w*|shit\w*|bitch\w*|bastard\w*|idiots?|stupid|asshole\w*|moron\w*|loser|kill|hate|trash|chutiya|madarchod|bc|mc|dick|slut|retard\w*)\b/i.test(text.normalize('NFKC')))return true

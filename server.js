@@ -46,7 +46,6 @@ export class Match {
   const b=deliver(this.score)
   this.score=b.score
   const s=b.score
-  delete b.options
   const complete=s.ended||b.legal&&b.ball===6
   this.db.transactionSync(()=>{
    this.query('INSERT INTO balls VALUES(?,?)',b.seq,JSON.stringify(b))

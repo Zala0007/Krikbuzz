@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 320">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#151768"/><stop offset=".42" stop-color="#5555d9"/><stop offset=".7" stop-color="#ef91b5"/><stop offset="1" stop-color="#ffbe7d"/></linearGradient>
+<radialGradient id="glow"><stop stop-color="white" stop-opacity=".95"/><stop offset=".35" stop-color="#aee7ff" stop-opacity=".44"/><stop offset="1" stop-color="#789bff" stop-opacity="0"/></radialGradient>
+<pattern id="lights" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="3.5" cy="3.5" r="3" fill="white"/></pattern>
+<pattern id="crowd" width="43" height="19" patternUnits="userSpaceOnUse"><path stroke="#8486df" stroke-dasharray="1 4 2 2 1 6" stroke-width="2" d="M0 2H43M0 14H43"/><path stroke="#ffe9cb" stroke-dasharray="1 8 2 6 1 13" stroke-width="2" d="M0 8H43M7 17H43"/><path stroke="#5054bc" stroke-dasharray="3 2 1 4" stroke-width="2" d="M4 5H43M1 11H43"/></pattern>
+<g id="tower">
+<path d="M-7 170L-3 5H3L7 170M-28 8L0 32 28 8" fill="#222260" stroke="#222260" stroke-width="3"/>
+<circle r="97" fill="url(#glow)"/>
+<g transform="translate(-35 -14)"><rect width="70" height="28" fill="url(#lights)"/></g>
+</g>
+</defs>
+<path fill="url(#sky)" d="M0 0H800V320H0z"/>
+<g fill="#ffbbdb" opacity=".2"><path d="M255 103L485 117 410 106 348 105 322 100M594 146L800 127V111L726 129 675 131M312 165L551 175 490 164 453 167 402 158M651 73L800 44V39L732 58 707 58"/></g>
+<circle cx="564" cy="186" r="36" fill="#ffe4af"/>
+<path fill="#4e407e" d="M214 221V172h12v-42h20v59h6v-21h20v24h20v-33h10v-8h10v31h19v-15h9v22h19v-47h23v39h5v-35h18v45h12v-27h18v12h15v-33h14v38h10v-24h7v-3h6v29h8v-10h10v-18h15v35h8v-24h11v11h42v-24h10v-12h5v12h6v31h12v-61h23v31h11v-12h26v32h16v-37h21v45h21v-73h48v81h50v68z"/>
+<use href="#tower" transform="translate(393 114) scale(.68) rotate(-13)"/>
+<use href="#tower" transform="translate(702 65) rotate(14)"/>
+<path id="stands" fill="#191957" d="M0 148Q540 274 800 157V320H0"/>
+<use href="#stands" fill="url(#crowd)" style="fill:url(#crowd)"/>
+<path fill="url(#crowd)" d="M0 148Q540 274 800 157V320H0"/>
+<g fill="none"><path stroke="#101247" stroke-width="10" d="M0 173Q530 300 800 198M0 150Q540 274 800 157"/><path stroke="#b7ceff" stroke-width="2" d="M0 176Q530 303 800 201M0 150Q540 274 800 157"/><path stroke="#695cfe" stroke-width="7" d="M0 209Q520 318 800 244"/></g>
+<ellipse cx="484" cy="322" rx="454" ry="54" fill="#38b3a3" stroke="#ceffed" stroke-width="3"/>
+<path d="M183 320L376 270H414L295 320M433 320L457 269H505L558 320M695 320L548 270H595L798 320" fill="#268d90"/>
+<path d="M442 293L458 279H522L549 293" fill="#efbc90"/>
+<path d="M490 275Q531 88 627 76" stroke="#fff" stroke-dasharray="5 5" fill="none" opacity=".7"/>
+<circle cx="627" cy="76" r="5" fill="white"/>
+</svg>
