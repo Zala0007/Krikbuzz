@@ -1,0 +1,10 @@
+{
+ "name":"krikbuzz-live-zala0007",
+ "main":"server.js",
+ "compatibility_date":"2025-10-01",
+ "assets":{"directory":"./public","binding":"ASSETS"},
+ "durable_objects":{"bindings":[{"name":"MATCH","class_name":"Match"}]},
+ "migrations":[{"tag":"v1","new_sqlite_classes":["Match"]}],
+ "vars":{"LOCAL":"true"}
+}
+
