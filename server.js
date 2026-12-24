@@ -1,6 +1,6 @@
 import { start, deliver, next, buckets, points } from './game.js'
 import { packet, history, replayPage } from './stream.js'
-import { keys, validSubscription, wicketPush } from './push.js'
+import { keys, validSubscription, wicketPush, deliverPush } from './push.js'
 import { answer, commentary, abusive, model, outputText } from './ai.js'
 import { inningsReport } from './highlights.js'
 const json = (value, status = 200) =>
@@ -332,14 +332,31 @@ export class Match {
         const sub = body.subscription
         check(validSubscription(sub), 'Invalid browser subscription')
         const expires = body.enabled === true ? Date.now() + 900000 : 0
-        if (expires)
+        if (expires) {
+          this.vapid ??= keys(this.db)
+          const status = await deliverPush(sub, await this.vapid, {
+            kind: 'confirmation',
+            body: 'You’ll receive wicket alerts for the next 15 minutes.',
+          })
+          if (status === 404 || status === 410) {
+            sql('DELETE FROM alerts WHERE endpoint=?', sub.endpoint)
+            return json(
+              { error: 'Subscription expired. Enable alerts again.' },
+              410,
+            )
+          }
+          check(
+            status >= 200 && status < 300,
+            'Push service could not accept the test notification.',
+            502,
+          )
           sql(
             'INSERT OR REPLACE INTO alerts VALUES(?,?,?)',
             sub.endpoint,
             JSON.stringify(sub),
             expires,
           )
-        else sql('DELETE FROM alerts WHERE endpoint=?', sub.endpoint)
+        } else sql('DELETE FROM alerts WHERE endpoint=?', sub.endpoint)
         return json({ expires })
       }
       if (get) {

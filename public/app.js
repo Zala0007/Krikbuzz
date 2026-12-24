@@ -335,44 +335,109 @@ $('ask').onclick = () => {
     { once: true },
   )
 }
+function pushEnabled() {
+  return (
+    Number(localStorage.wicketExpiry) > Date.now() &&
+    'Notification' in window &&
+    Notification.permission === 'granted'
+  )
+}
+async function pushReceipt(path) {
+  try {
+    const cache = await caches.open('push-receipts')
+    const receipt = await cache.match(path)
+    if (receipt) return await receipt.json()
+  } catch {}
+  return {}
+}
+// Keep the live socket useful even if the browser's push connection is delayed.
+async function localAlert(tag, title, body, seq) {
+  if (
+    !('Notification' in window) ||
+    Notification.permission !== 'granted' ||
+    !navigator.serviceWorker
+  )
+    return
+  try {
+    const reg = await navigator.serviceWorker.ready
+    if (tag === 'demo-wicket' && (await pushReceipt('/push-wicket')).seq >= seq)
+      return
+    const existing = await reg.getNotifications({ tag })
+    if (existing.some((note) => note.data?.seq >= seq)) return
+    await reg.showNotification(title, {
+      tag,
+      body,
+      data: { seq },
+      icon: '/mark.svg',
+      renotify: true,
+    })
+  } catch {
+    toast(
+      'Chrome could not show the desktop notification. In-page alerts are still on.',
+    )
+  }
+}
 function showAlerts() {
-  const active = Number(localStorage.wicketExpiry) > Date.now()
+  const active = pushEnabled() || alerts
   $('bell').querySelector('i').dataset.i = active ? 'bell-ring' : 'bell'
   $('bell').setAttribute(
     'aria-label',
     active ? 'Stop wicket alerts' : 'Enable wicket alerts for 15 minutes',
   )
-  $('bell').title = active
+  $('bell').title = pushEnabled()
     ? 'Wicket alerts until ' + clock(Number(localStorage.wicketExpiry))
-    : 'Wicket alerts for 15 minutes'
+    : alerts
+      ? 'Wicket alerts in this tab only'
+      : 'Wicket alerts for 15 minutes'
+  $('bell').setAttribute('aria-pressed', String(active))
   $('bell').classList.toggle('enabled', active)
   icons()
   return active
 }
 showAlerts()
 setInterval(showAlerts, 30000)
+window.addEventListener('storage', showAlerts)
+function tabOnly(reason) {
+  alerts = true
+  showAlerts()
+  toast(reason + ' Wicket alerts are on in this tab only.')
+}
 $('bell').onclick = async () => {
+  if (alerts && !pushEnabled()) {
+    alerts = false
+    showAlerts()
+    return toast('Wicket alerts off')
+  }
   if (
     !('Notification' in window) ||
     !('serviceWorker' in navigator) ||
     !('PushManager' in window)
   ) {
-    alerts = !alerts
-    toast(alerts ? 'Wicket alerts on while this tab stays open' : 'Alerts off')
-    return
+    return tabOnly('This browser does not support background push.')
   }
   $('bell').disabled = true
+  const enabled = !pushEnabled()
+  const started = Date.now()
+  let sub
   try {
     if (
       Notification.permission !== 'granted' &&
       (await Notification.requestPermission()) !== 'granted'
     )
-      return toast(
-        'Allow notifications in your browser settings to receive wicket alerts.',
+      return tabOnly(
+        'Allow notifications in site settings for background alerts.',
       )
-    const reg = await navigator.serviceWorker.ready
-    const enabled = !showAlerts()
-    let sub = await reg.pushManager.getSubscription()
+    toast(enabled ? 'Setting up wicket alerts…' : 'Stopping alerts…')
+    const reg = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((_, reject) =>
+        setTimeout(
+          () => reject(new Error('Service worker unavailable.')),
+          12000,
+        ),
+      ),
+    ])
+    sub = await reg.pushManager.getSubscription()
     if (enabled && !sub) {
       const { publicKey } = await api('alerts')
       sub = await reg.pushManager.subscribe({
@@ -389,18 +454,46 @@ $('bell').onclick = async () => {
       if (!enabled) await sub.unsubscribe()
     } else localStorage.removeItem('wicketExpiry')
     alerts = false
-    toast(
-      showAlerts()
-        ? 'Background wicket alerts on for 15 minutes'
-        : 'Wicket alerts off',
-    )
-  } catch {
-    alerts = !alerts
-    toast(
-      alerts
-        ? 'Push unavailable. Wicket alerts on for this tab only.'
-        : 'Tab alerts off.',
-    )
+    if (!showAlerts()) return toast('Wicket alerts off')
+    toast('Wicket alerts on for 15 minutes. Checking background delivery…')
+    setTimeout(async () => {
+      if (!pushEnabled()) return
+      const notes = await reg
+        .getNotifications({ tag: 'krikbuzz-confirmation' })
+        .catch(() => [])
+      const receipt = await pushReceipt('/push-confirmed')
+      if (
+        receipt.at >= started ||
+        notes.some((note) => note.timestamp >= started)
+      ) {
+        toast('Background alerts confirmed. Wicket alerts on for 15 minutes.')
+      } else {
+        toast(
+          'Background delivery unconfirmed. Keep this tab open for live wicket alerts.',
+        )
+        await localAlert(
+          'krikbuzz-tab',
+          'Krikbuzz Live · Tab alerts enabled',
+          'Keep the match open or minimized to receive wicket alerts.',
+          Date.now(),
+        )
+      }
+    }, 6000)
+  } catch (error) {
+    if (!enabled)
+      return toast(
+        'Could not stop background alerts. Check your connection and retry.',
+      )
+    if (error.message.includes('expired'))
+      await sub?.unsubscribe().catch(() => {})
+    const reason =
+      error.name === 'NotAllowedError' ||
+      error.message.includes('permission denied')
+        ? 'Push blocked. Use a regular browser window and allow notifications.'
+        : error.message.startsWith('Push service')
+          ? error.message
+          : 'Could not register background push.'
+    tabOnly(reason)
   } finally {
     $('bell').disabled = false
   }
@@ -666,12 +759,31 @@ function connect() {
           )
         }
       }
-      if (m.result === 'W' && alerts) {
+      if (
+        m.result === 'W' &&
+        (alerts || pushEnabled()) &&
+        Date.now() - m.time < 12000
+      ) {
         toast('Wicket! ' + m.batter + ' out')
-        if ('Notification' in window && Notification.permission === 'granted')
-          navigator.serviceWorker?.ready.then((r) =>
-            r.showNotification('Wicket!', { body: m.commentary }),
-          )
+        setTimeout(
+          () => {
+            if (alerts || pushEnabled())
+              localAlert(
+                'demo-wicket',
+                'Wicket! · Krikbuzz Live',
+                m.batter +
+                  ' is out! ' +
+                  m.score.runs +
+                  ' for ' +
+                  m.score.wickets +
+                  ' after ' +
+                  m.score.overs +
+                  ' overs.',
+                m.seq,
+              )
+          },
+          pushEnabled() ? 2400 : 0,
+        )
       }
     }
     if (m.type === 'commentary') {

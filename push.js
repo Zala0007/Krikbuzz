@@ -5,6 +5,7 @@ const origins = [
   'updates.push.services.mozilla.com',
   'web.push.apple.com',
   'wns.windows.com',
+  'notify.windows.com',
 ]
 export function validSubscription(sub) {
   try {
@@ -47,12 +48,34 @@ export async function keys(store) {
   await store.put('vapid', vapid)
   return vapid
 }
+export async function deliverPush(subscription, vapid, data, send = fetch) {
+  try {
+    const options = await buildPushPayload(
+      { data: JSON.stringify(data), options: { ttl: 60, urgency: 'high' } },
+      subscription,
+      vapid,
+    )
+    const response = await send(subscription.endpoint, {
+      ...options,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(10000),
+    })
+    await response.body?.cancel()
+    if (!response.ok)
+      console.warn('Push service rejected notification', response.status)
+    return response.status
+  } catch (e) {
+    // Do not log endpoints, browser keys, or notification contents.
+    console.warn('Push delivery failed', e.name)
+    return 0
+  }
+}
 export async function wicketPush(query, store, b) {
   query('DELETE FROM alerts WHERE expires<=?', Date.now())
   const subs = query('SELECT * FROM alerts')
   if (!subs.length) return
   const vapid = await keys(store)
-  const data = JSON.stringify({
+  const data = {
     seq: b.seq,
     body:
       b.batter +
@@ -63,23 +86,13 @@ export async function wicketPush(query, store, b) {
       ' after ' +
       b.score.overs +
       ' overs.',
-  })
+  }
   for (let i = 0; i < subs.length; i += 5) {
     await Promise.allSettled(
       subs.slice(i, i + 5).map(async (row) => {
-        const options = await buildPushPayload(
-          { data, options: { ttl: 40 } },
-          JSON.parse(row.data),
-          vapid,
-        )
-        const r = await fetch(row.endpoint, {
-          ...options,
-          redirect: 'error',
-          signal: AbortSignal.timeout(5000),
-        })
-        if ([404, 410].includes(r.status))
+        const status = await deliverPush(JSON.parse(row.data), vapid, data)
+        if ([404, 410].includes(status))
           query('DELETE FROM alerts WHERE endpoint=?', row.endpoint)
-        await r.body?.cancel()
       }),
     )
   }

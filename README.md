@@ -6,6 +6,10 @@ A ten-over simulation with a hand-drawn stadium, live score, commentary, predict
 
 The bell requests permission for 15 minutes of background wicket notifications. Select it again to stop. If browser push registration fails the page offers connected-tab alerts. On a supported phone, install the PWA from the browser menu and visit the scorecard once online before going offline.
 
+Use a regular Chrome window for push. Enabling alerts sends a confirmation notification. The page checks for a delivery receipt after six seconds and keeps a WebSocket fallback for the open tab. If Chrome confirms delivery but no banner appears, check the site's notification permission, Windows notification settings for Chrome and Do not disturb. Refresh and toggle the bell off and back on to renew the subscription.
+
+Run `node push.browser.js http://127.0.0.1:8790` with a local server on that port, or supply the public site URL. This opt-in test uses an isolated Chrome profile and real push services. It leaves the page, waits for a wicket, checks the service worker's timestamped receipt, then unsubscribes. Receipts store the time and delivery sequence locally, without the browser endpoint or notification content.
+
 ## Run locally
 
 Install Node 22 and Chrome. Run these commands in the repository root.

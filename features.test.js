@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildPushPayload } from '@block65/webcrypto-web-push'
-import { keys, validSubscription } from './push.js'
+import { keys, validSubscription, deliverPush } from './push.js'
 import { history, packet } from './stream.js'
 import { start, deliver } from './game.js'
 import { inningsReport } from './highlights.js'
@@ -67,6 +67,19 @@ test('push signs an encrypted browser payload without exposing keys', async () =
   assert.equal(req.method.toUpperCase(), 'POST')
   assert.ok(new Headers(req.headers).get('Authorization').startsWith('vapid '))
   assert.ok(req.body.byteLength > 6)
+  let request
+  const status = await deliverPush(
+    sub,
+    vapid,
+    { body: 'test' },
+    async (_, options) => {
+      request = options
+      return new Response(null, { status: 201 })
+    },
+  )
+  assert.equal(status, 201)
+  assert.equal(request.redirect, 'manual')
+  assert.equal(new Headers(request.headers).get('urgency'), 'high')
 })
 test('REST replay streams multiple pages with a fixed cutoff and valid empty history', async () => {
   const db = {

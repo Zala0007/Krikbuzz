@@ -1,13 +1,31 @@
-const cacheName = 'krikbuzz-3'
+const cacheName = 'krikbuzz-6'
 self.addEventListener('push', (event) => {
   const data = event.data?.json()
+  const test = data?.kind === 'confirmation'
   if (data?.body)
     event.waitUntil(
-      self.registration.showNotification('Wicket! · Krikbuzz Live', {
-        body: data.body,
-        tag: 'demo-wicket',
-        icon: '/mark.svg',
-      }),
+      self.registration
+        .getNotifications({ tag: 'demo-wicket' })
+        .then((notes) =>
+          self.registration.showNotification(
+            test ? 'Alerts enabled · Krikbuzz Live' : 'Wicket! · Krikbuzz Live',
+            {
+              body: data.body,
+              tag: test ? 'krikbuzz-confirmation' : 'demo-wicket',
+              data: { seq: data.seq },
+              renotify: test || !notes.some((n) => n.data?.seq === data.seq),
+              icon: '/mark.svg',
+            },
+          ),
+        )
+        .then(async () => {
+          // Store only delivery metadata. Windows may immediately remove the active banner.
+          const cache = await caches.open('push-receipts')
+          await cache.put(
+            test ? '/push-confirmed' : '/push-wicket',
+            Response.json({ at: Date.now(), seq: data.seq }),
+          )
+        }),
     )
 })
 self.addEventListener('notificationclick', (event) => {
@@ -56,7 +74,8 @@ self.addEventListener('install', (e) =>
           '/manrope-latin-wght-normal.woff2',
           '/space-grotesk-latin-wght-normal.woff2',
         ]),
-      ),
+      )
+      .then(() => self.skipWaiting()),
   ),
 )
 self.addEventListener('fetch', (e) => {
