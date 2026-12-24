@@ -33,6 +33,15 @@ flowchart LR
 
 A fan cannot assign a role at signup. Admin simulation also supports an operator secret. Bearer sessions are stored in browser local storage. For a larger production service, isolate identity, add revocation, harden browser security and store token digests.
 
+## Reproduce the demo in a walkthrough
+
+- **Minutes 0–3** · Show the scoreboard and a wide. Compare the delivery sequence, legal-ball count and rate. The rate is six times the total divided by legal deliveries.
+- **Minutes 3–7** · Open the Network panel, choose the WebSocket connection and note a sequence. Go offline for ten seconds, then return online. Inspect the new socket cursor and first recovered sequence. Compare with GET /api/matches/demo/balls?since=10 using a recent cursor in place of 10.
+- **Minutes 7–11** · Sign up, pick a bucket and point out the primary key in server.js. Try to pick the same over again through the API. Watch the leaderboard after the sixth legal delivery.
+- **Minutes 11–15** · Ask for the leading scorer, then ask for tomorrow's weather. Compare the answer with the batting card. Show the mocked invalid model response in game.test.js and explain why it cannot change the score.
+- **Minutes 15–18** · Show the local contract run. Explain why clock correction matters, how a socket joins the live stream, and which messages have replay support.
+- **Minutes 18–20** · Discuss the trade-offs below. Explain the difference between a small fan-out measurement and a sustained load test.
+
 ## At 100,000 fans
 
 The first bottleneck is socket capacity and serial fan-out on the single match object. Split transport across regional socket gateways and keep one authoritative sequencer. Publish each committed sequence through Redis or a durable stream, detect gaps at each gateway and replay from the durable log. Bound each subscriber queue and force slow readers to resume by cursor. Cache the current snapshot and leaderboard. Move chat and inference to separate workers. During a reconnect storm add jitter and avoid simultaneous full history requests.
