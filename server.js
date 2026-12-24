@@ -33,8 +33,28 @@ async function hash(password, salt) {
   )
   return btoa(String.fromCharCode(...new Uint8Array(bits)))
 }
+let modelCheck
+async function probeModel(env) {
+  if (!env.AI) return { status: 'local' }
+  try {
+    const output = await env.AI.run('@cf/meta/llama-3.2-1b-instruct', {
+      messages: [{ role: 'user', content: 'Reply with OK' }],
+      max_tokens: 8,
+    })
+    return { status: output?.response ? 'ok' : 'empty' }
+  } catch (e) {
+    const code = String(e.message).match(/\b\d{3,5}\b/)?.[0]
+    const reason = ['quota', 'permission', 'temporary', 'authorized', 'model', 'limit', 'account'].find(word=>String(e.message).toLowerCase().includes(word))
+    return { status: 'fallback', code, reason }
+  }
+}
 export default {
   fetch(req, env) {
+    if (new URL(req.url).pathname === '/api/ai-status') {
+      if (!modelCheck || Date.now() - modelCheck.time > 60000)
+        modelCheck = { time: Date.now(), result: probeModel(env) }
+      return modelCheck.result.then(result => json(result))
+    }
     if (new URL(req.url).pathname === '/api/health')
       return json({ status: 'ok' })
     return env.MATCH.getByName('demo').fetch(req)

@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-[Open the India vs Australia match centre](https://krikbuzz-live-zala0007.flashy-lingo.workers.dev) · [Architecture and walkthrough](ARCHITECTURE.md)
+[Open the India vs Australia match centre](https://krikbuzz-live.flashy-lingo.workers.dev) · [Architecture and walkthrough](ARCHITECTURE.md)
 
 A ten-over simulation with a hand-drawn stadium, live score, wickets, commentary, over predictions, leaderboard and moderated chat. Ask about the leading scorer, striker, target or current run rate. The bell enables wicket alerts while the page stays connected. Voice input depends on browser speech recognition.
 
