@@ -1,64 +1,277 @@
-# How Krikbuzz Live works
+# Krikbuzz Live · Architecture
+
+[Watch the demo](https://krikbuzz-live.flashy-lingo.workers.dev) · [Product tour](README.md) · [API contract](#api-contract) · [Walkthrough](#twenty-minute-walkthrough)
+
+**One delivery has one sequence number, even when it adds no legal ball.** That number connects scoring, replay, commentary and wicket alerts. The public deployment has one fixture, `demo`. Its match object owns the simulation and its SQLite database.
+
+## From the stadium to storage
 
 ```mermaid
-flowchart LR
-  B[Browser] -->|HTML, CSS, JS| A[Worker assets]
-  B -->|HTTP and WebSocket| W[Cloudflare Worker]
-  W --> D[Match Durable Object]
-  T[2.3 second alarm] --> D
-  D --> S[(SQLite)]
-  D -->|Committed delivery| B
-  D -->|Constrained prompts| L[Workers AI]
-  L -->|Validated update| D
+flowchart TB
+  subgraph Client["Fan device"]
+    UI["Match centre · app.js"]
+    Studio["Over explorer, voice and alerts · studio.js"]
+    SW["Offline shell and push · sw.js"]
+    Studio <--> UI
+    SW --> UI
+  end
+  UI <-->|"REST and WebSocket"| Worker["Worker · server.js"]
+  Worker --> Static["Static assets"]
+  Worker <-->|"MATCH.getByName"| Router
+  subgraph Object["Durable Object · demo"]
+    Router["Routes and session checks"]
+    Alarm["Alarm"] --> Game["game.js · deliver"]
+    Router --> Picks["Picks and chat"]
+    Router --> Questions["questions.js · fact selection"]
+    Game --> Tick["tick · score and settlement"]
+    Tick --> DB[("SQLite")]
+    Picks <--> DB
+    Questions --> DB
+    DB --> Replay["stream.js · ordered replay"]
+    Replay --> Hub["WebSocket hub"]
+    Tick --> Hub
+    Hub --> Router
+  end
+  Tick -->|"background"| AI["ai.js · Workers AI"]
+  Questions <--> AI
+  Picks -->|"moderation"| AI
+  Tick -->|"wicket"| Push["Encrypted Web Push"]
+  Push --> SW
 ```
 
-## Walkthrough
+The [Worker](server.js) handles health and AI status, serves [assets](public/) and directs match traffic to the named object. [Production bindings](wrangler.jsonc) enable Workers AI. [Local bindings](local.jsonc) keep the same scoring and storage paths without remote inference.
 
-1. Open game.js. The current innings tracks two batting indexes, extras, legal balls and a monotonic sequence. A wide or no-ball adds one without consuming a legal delivery. A single or three changes ends. End-of-over rotation is applied independently. Ten wickets, sixty legal balls or a successful chase closes the innings. The next delivery starts the next innings. Odd innings set targets and even innings chase them. This simplified simulation omits free hits, byes and run-outs.
-2. Open server.js. One named Durable Object owns the demo. A persistent alarm schedules its successor before producing a ball. tick commits the snapshot and over settlement in a synchronous transaction, sends the ball and starts inference with a copy. A late model response can only update its own sequence.
-3. In public/app.js follow init and connect. The first snapshot supplies a cursor. The socket joins with since equal to the last applied sequence. While the server sends ordered pages of 100 rows it excludes that socket from live broadcasts. After each yield it checks the newest committed sequence. The final cursor check and promotion happen synchronously. The client ignores duplicates and reconnects on a gap or stalled feed. Only deliveries have replay guarantees. The default wire format omits the roster and over history. The app requests view=card for full snapshots.
-4. In ai.js the model chooses from fact keys or a limited set of reactions. Numeric outputs come from server code. Unsupported questions return a refusal. Keyword matching can misinterpret complex questions. The chat filter catches common abusive words before model classification. During a model outage only this first layer remains.
-5. Look at the predictions handler. The next allowed over comes from the most recent delivery, including an illegal first ball. A composite primary key prevents a second pick. Settlement compares bucket distance and awards 10, 3 or 0. Unplayed overs award nothing. The leaderboard aggregates settled picks across loops.
+## One ball, in order
+
+1. The first match request starts the alarm. The target interval is 2,300 ms. Alarm scheduling and network delivery are best effort. The object resumes from the latest stored score after restart.
+2. [`deliver`](game.js) advances the sequence on every event. A wide or no-ball adds an extra without advancing the legal count. Six legal deliveries complete an over. For example, 23 runs after 14 legal balls displays **23 in 2.2 overs** with a rate of **9.86** because `23 × 6 / 14 = 9.857…`.
+3. [`tick`](server.js) inserts the delivery and settles any completed over in one synchronous SQLite transaction. A chase ending mid-over settles that partial over. The object broadcasts the ball after the transaction and sends updated leaders when settlement occurs.
+4. Background work receives a copy of the ball. A valid reaction updates the corresponding row and sends a commentary event for that same sequence. A wicket also schedules push delivery. Neither operation holds up the initial broadcast.
+5. India bats first and Australia chases one more than India scored. Ten wickets, 60 legal deliveries or a successful chase end play for that innings. The next game reuses `demo`. Innings identifiers and delivery sequences keep increasing.
+
+## Reconnecting without losing a ball
+
+The UI loads `GET /api/matches/demo/state` before opening its socket. The newest stored ball supplies the initial cursor. A delivery between those two requests is already recoverable.
+
+```mermaid
+sequenceDiagram
+  participant F as Fan
+  participant M as Match object
+  participant D as SQLite
+  M->>F: Live ball 104
+  Note over F: Network drops after applying 104
+  M->>D: Commit 105 and 106
+  F->>M: Reconnect with since=104
+  M->>M: Exclude socket from live broadcast
+  loop While cursor is behind the current head
+    M->>D: Read seq greater than cursor in ascending order
+    D-->>M: Up to 100 committed rows
+    M-->>F: One frame per ball, starting at 105
+    M->>M: Advance cursor and recheck head
+  end
+  M->>M: Remove socket from catchingUp
+  M-->>F: Next live ball
+```
+
+**Why the handoff works.** The broadcaster skips sockets in `catchingUp`. [Replay](stream.js) can yield between pages. If another delivery commits during a yield, [the replay loop](server.js) observes the higher head on its next check. The final check and removal from the set have no intervening await. A failed replay closes the socket so the client can resume from the last sequence it applied.
+
+**Browser recovery.** [The client](public/app.js) skips duplicates and closes on a gap. A randomized reconnect delay spreads retries. A watchdog checks for a stale connection even when the operating system leaves the socket open. Only ball history has ordered replay. Chat, leader updates, commentary patches and summaries can be refreshed from saved state.
+
+**HTTP differs in one detail.** `GET /balls?since=N` captures the head at request start. It streams ascending pages of 100 into a single JSON array, so a busy match cannot extend a history response indefinitely. Starting from zero may transfer the entire lifetime of the fixture. Prefer a recent cursor.
 
 ## Data model
 
-### Voice and grounded questions
+SQLite lives inside the match object. This diagram shows logical relationships. The composite pick key and unique email constraint enforce the corresponding uniqueness rules.
 
-The browser sends the recognized transcript through the same POST request used by typed input. The server reads backwards from the newest sequence until the previous game, then passes a consistent snapshot to questions.js. It can resolve explicit over numbers, time windows, legal-ball coordinates and matchups directly. For open questions, the model selects allowed fact keys for batting, bowling and team summaries. Only the server renders the numbers. When inference is unavailable, common phrasing still works. Speech playback uses the displayed answer. A request counter prevents a delayed reply from interrupting the next question.
+```mermaid
+erDiagram
+  USERS ||--o{ SESSIONS : owns
+  USERS ||--o{ PICKS : submits
+  USERS ||--o{ CHAT : writes
+  USERS {
+    text id PK
+    text email UK
+    text name
+    text salt
+    text digest
+    text role
+  }
+  SESSIONS {
+    text token PK
+    text id
+    integer expires
+  }
+  PICKS {
+    integer innings PK
+    integer overNum PK
+    text id PK
+    text bucket
+    integer points
+  }
+  CHAT {
+    text id
+    text name
+    text text
+    integer time
+  }
+  BALLS {
+    integer seq PK
+    text data
+  }
+  SUMMARIES {
+    integer innings PK
+    text data
+  }
+  ALERTS {
+    text endpoint PK
+    text data
+    integer expires
+  }
+```
 
-| Table | Keys and values |
+- **Balls** store a delivery and full score snapshot as JSON. Score fields are computed by the game engine. Only the commentary text can be enriched later. Summaries store three highlights by innings.
+- **Picks** start with null points. A settled zero is distinct from a pending pick. The leaderboard sums settled points across all innings and returns the top 50.
+- **Chat** stores the sender ID and display name alongside the message. The snapshot returns up to 60 recent messages in chronological order.
+- **Alerts** belong to a browser subscription. The VAPID key pair stays in private object storage. Only the public key is returned to clients.
+
+### Identity and write permissions
+
+Signup normalizes email and creates a fan. Passwords use salted PBKDF2-SHA256 with 100,000 iterations. The server checks bearer sessions against the stored role and seven-day expiry. Logout deletes the session. A private `ADMIN_TOKEN` can authorize the simulator directly. It grants no public signup path to admin.
+
+Sessions are stored in the browser’s local storage and as tokens in SQLite. Email ownership is unverified. For a larger deployment, isolate identity from fixtures, store token digests, harden the browser against script injection and add email verification. Rate windows live in memory and can reset when the object restarts.
+
+### Prediction example
+
+The server computes the next open innings and over from the latest delivery. The first event locks an over, including a wide at zero legal balls. The check and insertion run without an asynchronous gap. The composite key `(innings, overNum, id)` prevents duplicate picks.
+
+| Over result | Pick 0–5 | Pick 6–10 | Pick 11+ |
+| --- | ---: | ---: | ---: |
+| 5 runs | 10 | 3 | 0 |
+| 9 runs | 3 | 10 | 3 |
+| 11 runs | 0 | 3 | 10 |
+
+The engine uses distance between bucket indices. Unplayed overs earn nothing. A closed over or a repeat submission returns HTTP 409.
+
+## AI boundaries
+
+[`ai.js`](ai.js) calls `@cf/google/gemma-4-26b-a4b-it` through the Worker binding. Each inference wait is bounded at 4.5 seconds. Timeouts, invalid output or missing bindings leave a deterministic path available.
+
+| Task | Authority for facts | What inference can change |
+| --- | --- | --- |
+| Commentary | The delivery supplies batter, bowler, result and runs. A factual line ships immediately. | A validated exclamation can precede the line. A previous reaction for the same result may be reused. |
+| Ask the match | [questions.js](questions.js) reads a snapshot of the current game, including the first innings during a chase. | Select supported fact keys. Application code formats the numbers. Unsupported requests receive a refusal. |
+| Chat | Rate checks and local abuse rules run before publication. | Classification can reject additional messages. During outages the lexical filter alone has lower coverage. |
+| Innings recap | Code derives highlight candidates from completed deliveries. | Order the candidates. A deterministic selection supplies three highlights when inference fails. |
+
+For “What happened in over one?”, the server can filter recorded deliveries and count runs, wickets, boundaries, dots and extras directly. For broader phrasing it can use the model to select known facts. This limits fabricated numbers, although an ambiguous question can still select the wrong fact. [Question tests](questions.test.js) and [engine tests](game.test.js) exercise these boundaries.
+
+Voice uses the same ask endpoint. The browser submits recognized text and reads the displayed answer aloud. A request counter prevents an older response from interrupting a newer one. The browser’s recognition service may require a network connection.
+
+## API contract
+
+Use `M = /api/matches/demo` in the route table. Send JSON request bodies and `Authorization: Bearer <token>` for protected writes. The only supported match ID is `demo`.
+
+| Method and route | Access | Input or response |
+| --- | --- | --- |
+| `GET /api/health` | Public | `{"status":"ok"}` |
+| `GET /api/ai-status` | Public | Cached inference probe |
+| `POST /api/auth/signup` | Public | `{email,password,name}` → `{token,user}` |
+| `POST /api/auth/login` | Public | `{email,password}` → `{token,user}` |
+| `POST /api/auth/logout` | Session | Revoke bearer session |
+| `GET /api/matches` | Public | `{matches}` |
+| `GET M/state` | Optional session | Current game, newest 30 balls first, chat, leaders, latest summary and up to 12 personal picks |
+| `GET M/balls?since=104` | Public | `{"balls":[...]}` with integer sequences strictly greater than 104 |
+| `GET M/leaderboard` | Public | `{leaderboard}` |
+| `POST M/predictions` | Fan | `{innings,over,bucket}` with one-based over and `0-5`, `6-10` or `11+` |
+| `POST M/chat` | Fan | `{text}` up to 240 characters. Five attempts per ten seconds. Blocked messages count. HTTP 422 for abuse and 429 for throttling. |
+| `POST M/ask` | Public | `{question}` up to 240 characters → `{answer}`. Limit of 20 per minute per IP. |
+| `GET M/alerts` | Public | `{publicKey}` for push registration |
+| `POST M/alerts` | Public | `{subscription,enabled}` → `{expires}` |
+| `POST M/simulate` | Admin | `{}` advances the match. Missing or insufficient credentials receive 401 or 403. |
+
+### Inspect a real delivery
+
+With the portal open, run this in the browser console to observe the next delivery without replaying the full history.
+
+```js
+const state = await fetch('/api/matches/demo/state').then(r => r.json())
+const since = state.balls[0]?.seq ?? 0
+const url = new URL('/ws', location.href)
+url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+url.search = new URLSearchParams({ matchId: 'demo', since })
+const socket = new WebSocket(url)
+socket.onmessage = event => {
+  const message = JSON.parse(event.data)
+  if (message.type === 'ball') {
+    console.log(message.seq, message.result, message.score)
+    socket.close()
+  }
+}
+```
+
+The default `/ws?matchId=demo&since=N` frame omits `score.players` and `score.recent` to reduce bytes. The portal adds `&view=card` for full snapshots. Advance the cursor only on `type: "ball"`. A commentary event can reuse the sequence of a previous delivery.
+
+## Offline and push delivery
+
+[The service worker](public/sw.js) caches the application shell. The page saves a score snapshot without chat and personal picks. Offline reload can display that snapshot with a visible offline state. Background delivery requires a supported push provider and notification permission.
+
+A subscription lasts 15 minutes. Registration sends a test notification. A wicket schedules encrypted push independently of the score broadcast. The service worker records a receipt locally and can focus the match on click. The page checks for confirmation after six seconds and supports an open-tab fallback. A receipt establishes service worker delivery. Operating system settings can still suppress banners.
+
+## Two Redis gateways
+
+This optional deployment runs in [integration CI](.github/workflows/verify.yml). The public endpoint follows the direct Worker path shown above.
+
+```mermaid
+flowchart LR
+  M["Match source"] -->|"full socket"| P["Publisher"]
+  P --> R[("Redis Pub/Sub")]
+  R --> A["Gateway 8801"]
+  R --> B["Gateway 8802"]
+  M -.->|"REST replay"| A
+  M -.->|"REST replay"| B
+  A --> X["25 clients"]
+  B --> Y["25 clients"]
+```
+
+Run Redis 7 on loopback port 6379. Start the following commands in separate terminals from the repository root. The examples use POSIX shell syntax.
+
+```sh
+npm run dev -- --port 8790
+node scale/publisher.js
+PORT=8801 node scale/gateway.js
+PORT=8802 node scale/gateway.js
+node scale/verify.js
+```
+
+PowerShell users can start each gateway with `$env:PORT = '8801'` followed by `node scale/gateway.js`, changing the second terminal to 8802. Override `REDIS_URL` and `MATCH_ORIGIN` when needed.
+
+[The publisher](scale/publisher.js) maintains one upstream socket. [Each gateway](scale/gateway.js) subscribes before accepting clients, buffers live overlap during REST replay and drops duplicate sequences. Gaps, broker reconnects or slow consumers trigger reconnection. [Verification](scale/verify.js) checks three replayed and six live balls per client. Pub/Sub has no durable backlog. The bridge depends on one publisher and buffers each replay response in memory.
+
+## Measurement method
+
+[Cloudflare snapshot](docs/cloudflare.json) · [GraphQL source](docs/metrics.graphql) · [Delivery results](README.md#performance)
+
+Run the query against Cloudflare’s GraphQL Analytics API using an authorized account. Supply `account` privately and pass the snapshot’s `start` and `end` values as UTC variables. The range includes its start and excludes its end. The snapshot extracts the first account’s aggregate rows and keeps the hourly Worker series. Divide CPU microseconds by 1,000 for milliseconds. The counts alone cannot identify which routes or alarms produced the errors. Investigate with timestamped invocation logs before assigning a cause.
+
+[fanout.js](fanout.js) estimates clock offset from the shortest of five round trips. Half that round trip gives the reported clock uncertainty. It checks sequence continuity and measures live frame arrival against server timestamps once all sockets are ready. The test excludes initial connection, replay and browser rendering. A single runner shares a network path across clients. Global latency requires additional regions and sustained trials.
+
+## What changes at 100,000 fans?
+
+The first likely bottleneck is one object holding sockets and iterating over fans for each broadcast. A reconnect storm also multiplies database reads. The 50-client measurements cannot establish capacity at this scale.
+
+1. **Keep one writer per match.** Partition independent games, preserve order within a game and publish committed sequences to regional gateways.
+2. **Bound recovery costs.** Use a durable stream or replay log behind the gateways. Cache recent ranges, spread retries with jitter and disconnect slow readers with their last usable cursor.
+3. **Reduce repeated work.** Cache state and leaderboard snapshots. Move push fan-out, chat processing and inference onto independent queues with separate capacity limits.
+4. **Plan retention.** At the target cadence a fixture writes about 37,565 rows per day. Full snapshots simplify restart but repeat player data. Archive old partitions and use checkpoints plus deltas for longer retention.
+5. **Measure failure modes.** Track alarm drift, sequence gaps, queue depth, replay lag, per-region latency and error counts. Test broker interruption and mass reconnect before raising traffic limits.
+
+## Twenty-minute walkthrough
+
+| Minutes | Demonstration |
 | --- | --- |
-| users | UUID, unique normalized email, display name, PBKDF2 salt and digest, role |
-| sessions | Random bearer token, user id, seven-day expiry |
-| balls | Integer sequence primary key, delivery and scoreboard JSON |
-| picks | Unique innings, over and fan, bucket and nullable points |
-| chat | Fan id, display name, text, timestamp |
-| summaries | Innings primary key, three ordered facts |
-| alerts | HTTPS subscription endpoint, browser public subscription data, expiry |
-
-A fan cannot assign a role at signup. Admin simulation also supports an operator secret. Bearer sessions are stored in browser local storage. For a larger production service, isolate identity, add revocation, harden browser security and store token digests.
-
-## Reproduce the demo in a walkthrough
-
-- **Minutes 0–3** · Show the scoreboard and a wide. Compare the delivery sequence, legal-ball count and rate. The rate is six times the total divided by legal deliveries.
-- **Minutes 3–7** · Open the Network panel, choose the WebSocket connection and note a sequence. Go offline for ten seconds, then return online. Inspect the new socket cursor and first recovered sequence. Compare with GET /api/matches/demo/balls?since=10 using a recent cursor in place of 10.
-- **Minutes 7–11** · Sign up, pick a bucket and point out the primary key in server.js. Try to pick the same over again through the API. Watch the leaderboard after the sixth legal delivery.
-- **Minutes 11–15** · Ask for the leading scorer, then ask for tomorrow's weather. Compare the answer with the batting card. Show the mocked invalid model response in game.test.js and explain why it cannot change the score.
-- **Minutes 15–18** · Show the local contract run. Explain why clock correction matters, how a socket joins the live stream, and which messages have replay support.
-- **Minutes 18–20** · Discuss the trade-offs below. Explain the difference between a small fan-out measurement and a sustained load test.
-
-## At 100,000 fans
-
-The first bottleneck is socket capacity and serial fan-out on the single match object. Split transport across regional socket gateways and keep one authoritative sequencer. Publish each committed sequence through Redis or a durable stream, detect gaps at each gateway and replay from the durable log. Bound each subscriber queue and force slow readers to resume by cursor. Cache the current snapshot and leaderboard. Move chat and inference to separate workers. During a reconnect storm add jitter and avoid simultaneous full history requests.
-
-Full snapshots simplify restarts and cost about 37,565 rows per day. REST history fixes a high-water mark on entry and streams pages of 100 deliveries. Very old cursors still cost bandwidth. At sustained scale archive historical partitions and store deltas between checkpoints. Alarm execution and internet latency are best effort.
-
-## Two Redis gateway replicas
-
-Run Redis on the loopback interface on port 6379 and start the local match server with `npm run dev -- --port 8790`. In separate terminals run `node scale/publisher.js` and two copies of `node scale/gateway.js` with PORT set to 8801 and 8802. Run `node scale/verify.js` for three replayed and six live balls per client. The workflow in .github/workflows/verify.yml automates this setup. Use REDIS_URL and MATCH_ORIGIN to override local defaults.
-
-The publisher consumes one full upstream WebSocket. Each gateway subscribes before accepting its clients, queues events during REST replay and drops sequence duplicates. Gaps, broker reconnects and slow readers cause a reconnect by cursor. A deployment would route /ws through a TLS load balancer to these replicas and other paths to the match source. The public URL currently runs on the direct Worker path. The gateway replay currently buffers the REST response and the bridge is a single publisher.
-
-## Wicket alerts
-
-An opt-in subscription lasts 15 minutes. The match object keeps the VAPID key pair in private object storage. Only the public key goes to the browser. A wicket schedules encrypted Web Push fan-out separately from the delivery stream. Expired and rejected subscriptions are pruned. At higher volume move notification delivery to a queue. The browser service worker displays the alert and focuses the match when the fan taps it.
+| 0–3 | Compare the delivery sequence and legal count during a wide. Verify run rate from the scorecard. |
+| 3–7 | Disconnect for ten seconds. Inspect the reconnect cursor and first recovered frame in DevTools. Compare with the REST history from the same cursor. |
+| 7–11 | Submit a pick, repeat it to trigger 409 and check settlement after the over. Show the composite key and transaction. |
+| 11–15 | Compare a spoken top-scorer reply with the card. Ask an unsupported question. Trace the fact selection and fallback. |
+| 15–18 | Show the contract checks and two-gateway run. Explain why Worker CPU and socket latency differ. |
+| 18–20 | Identify the single-object limit, then describe how gateways recover when Pub/Sub drops a message. |

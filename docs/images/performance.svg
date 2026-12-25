@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 186" width="960" height="186" role="img" aria-labelledby="title">
+  <title id="title">Krikbuzz Live historical performance samples, December 2026</title>
+  <rect width="960" height="186" rx="20" fill="#161346"/>
+  <rect x="480" width="480" height="186" rx="20" fill="#302384"/>
+  <g fill="#fff" font-family="Arial, sans-serif">
+    <g font-size="15" letter-spacing="1.5" font-weight="bold" fill="#d6ff65">
+      <text x="30" y="39">CLOUDFLARE  /  WORKER CPU</text>
+      <text x="510" y="39">LIVE SOCKETS  /  SAMPLE A</text>
+    </g>
+    <g font-size="36" font-weight="bold">
+      <text x="30" y="94">0.735 ms</text>
+      <text x="254" y="94">2.504 ms</text>
+      <text x="510" y="94">72.5 ms</text>
+      <text x="734" y="94">151.5 ms</text>
+    </g>
+    <g font-size="16" fill="#ddd9ff">
+      <text x="30" y="120">Median CPU time</text>
+      <text x="254" y="120">99th percentile</text>
+      <text x="510" y="120">95th percentile</text>
+      <text x="734" y="120">Slowest delivery</text>
+      <text x="30" y="161">24–25 Dec 2026  ·  979 requests</text>
+      <text x="510" y="161">50 clients  ×  12 balls  ·  ±129.5 ms clock uncertainty</text>
+    </g>
+  </g>
+</svg>

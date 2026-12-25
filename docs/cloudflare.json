@@ -1,0 +1,69 @@
+{
+  "script": "krikbuzz-live",
+  "start": "2026-12-24T09:00:00.000Z",
+  "end": "2026-12-25T09:00:00.000Z",
+  "worker": {
+    "quantiles": {
+      "cpuTimeP50": 735,
+      "cpuTimeP99": 2504
+    },
+    "sum": {
+      "errors": 11,
+      "requests": 979,
+      "subrequests": 972
+    }
+  },
+  "match": {
+    "sum": {
+      "errors": 483,
+      "requests": 34199
+    }
+  },
+  "hourly": [
+    {
+      "dimensions": {
+        "datetimeHour": "2026-12-24T12:00:00Z"
+      },
+      "sum": {
+        "errors": 11,
+        "requests": 356
+      }
+    },
+    {
+      "dimensions": {
+        "datetimeHour": "2026-12-24T17:00:00Z"
+      },
+      "sum": {
+        "errors": 0,
+        "requests": 579
+      }
+    },
+    {
+      "dimensions": {
+        "datetimeHour": "2026-12-24T18:00:00Z"
+      },
+      "sum": {
+        "errors": 0,
+        "requests": 41
+      }
+    },
+    {
+      "dimensions": {
+        "datetimeHour": "2026-12-25T03:00:00Z"
+      },
+      "sum": {
+        "errors": 0,
+        "requests": 1
+      }
+    },
+    {
+      "dimensions": {
+        "datetimeHour": "2026-12-25T07:00:00Z"
+      },
+      "sum": {
+        "errors": 0,
+        "requests": 2
+      }
+    }
+  ]
+}

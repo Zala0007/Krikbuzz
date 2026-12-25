@@ -1,0 +1,27 @@
+query KrikbuzzMetrics($account: String!, $start: Time!, $end: Time!) {
+  viewer {
+    accounts(filter: {accountTag: $account}) {
+      worker: workersInvocationsAdaptive(
+        limit: 1
+        filter: {scriptName: "krikbuzz-live", datetime_geq: $start, datetime_lt: $end}
+      ) {
+        sum { requests errors subrequests }
+        quantiles { cpuTimeP50 cpuTimeP99 }
+      }
+      hourly: workersInvocationsAdaptive(
+        limit: 24
+        orderBy: [datetimeHour_ASC]
+        filter: {scriptName: "krikbuzz-live", datetime_geq: $start, datetime_lt: $end}
+      ) {
+        dimensions { datetimeHour }
+        sum { requests errors }
+      }
+      match: durableObjectsInvocationsAdaptiveGroups(
+        limit: 1
+        filter: {scriptName: "krikbuzz-live", datetime_geq: $start, datetime_lt: $end}
+      ) {
+        sum { requests errors }
+      }
+    }
+  }
+}
