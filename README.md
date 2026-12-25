@@ -164,12 +164,5 @@ The contract test creates a fan, a pick and chat traffic. Browser checks exercis
 
 Choose a unique Worker name in [wrangler.jsonc](wrangler.jsonc). Use a Cloudflare account with SQLite Durable Objects and Workers AI available. Run `npx wrangler login`, then `npm run deploy`. Configure the optional operator secret using `npx wrangler secret put ADMIN_TOKEN`. Visit `/api/matches` to start play. Check `/api/health`, `/api/ai-status` and your account quotas. Keep secrets out of Git.
 
-## AI usage log
-
-| When | Tool | Contribution |
-| --- | --- | --- |
-| 24 Dec 2026 | OpenAI Codex | Assisted with the stadium artwork, UI, game engine, API, tests and deployment. |
-| 25 Dec 2026 | OpenAI Codex | Assisted with browser captures, Cloudflare analytics retrieval and documentation. |
-| During play | Workers AI · Gemma 4 | Selects reactions, classifies chat, maps questions to facts and orders highlights. [Runtime rules and fallbacks](ARCHITECTURE.md#ai-boundaries) |
 
 The demo hosts one simulated fixture. Its player figures are fictional. [Manrope and Space Grotesk](https://fontsource.org/) and [Lucide](https://lucide.dev/) licenses are included in [public](public/).
